@@ -241,11 +241,12 @@
     const el = $(sel), cur = el.value, first = el.options[0].outerHTML;
     el.innerHTML = first + vals.map((v) => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
   }
-  const adjInput = (k, v, ov, lv) => {
+  const adjInput = (k, v, ov, lv, sku) => {
     const m = S.meta[(lv || '') + '|' + k]; const dirty = S.dirty.has((lv || '') + '|' + k);
-    const tip = S.unit === 'hl' ? 'Chuyển về Case để chỉnh' : m ? `Cập nhật bởi ${m.by} lúc ${new Date(m.at).toLocaleString('vi-VN')}` : '';
+    const tip = S.unit === 'hl' ? 'Đang nhập theo HL, tool tự quy đổi về Case' : m ? `Cập nhật bởi ${m.by} lúc ${new Date(m.at).toLocaleString('vi-VN')}` : '';
     const ro = !canEdit(lv);
-    return `<td class="adj"><input type="number" step="1" value="${v || 0}" data-k="${esc(k)}" class="${ov ? 'chg' : ''}${dirty ? ' dirty' : ''}" ${m ? `data-by="${esc(m.by)}"` : ''} title="${esc(ro ? 'Tài khoản chỉ được xem ở cấp này' : tip)}" ${S.unit === 'hl' || ro ? 'disabled' : ''}></td>`;
+    const hl = S.unit === 'hl'; const shown = hl ? Math.round((v || 0) * E.hlOf(S.ctx, sku) * 100) / 100 : v || 0;
+    return `<td class="adj"><input type="number" step="${hl ? '0.01' : '1'}" value="${shown}" data-k="${esc(k)}" data-sku="${esc(sku || '')}" class=""${ov ? 'chg' : ''}${dirty ? ' dirty' : ''}" ${m ? `data-by="${esc(m.by)}"` : ''} title="${esc(ro ? 'Tài khoản chỉ được xem ở cấp này' : tip)}" ${ro ? 'disabled' : ''}></td>`;
   };
   const canEdit = (lv) => !S.user || S.user.role === 'ADMIN' || S.user.role === 'RCM' || (S.user.role === 'ASM' && lv === 'NPP');
   const ruleTd = (r) => `<td class="l rule ${/Fallback|Chỉ có/.test(r.rule) ? 'fb' : ''}">${esc(r.rule)}</td>`;
@@ -358,7 +359,7 @@
   function areaRowHtml(r) {
     const k = K(r.area, r.sku); const o = { tot: u(aTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>
-      ${adjInput(k, aAdj(r), k in S.areaAdj, 'AREA')}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td class="coc">${fn(u(r.mont, r.sku))}</td><td class="coc">${fn(u(r.ecom, r.sku))}</td><td class="coc">${fn(u(r.cp, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
+      ${adjInput(k, aAdj(r), k in S.areaAdj, 'AREA', r.sku)}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td class="coc">${fn(u(r.mont, r.sku))}</td><td class="coc">${fn(u(r.ecom, r.sku))}</td><td class="coc">${fn(u(r.cp, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function grpRow(label, rs, F2, cols) {
@@ -420,7 +421,7 @@
   function nppRowHtml(r) {
     const k = K(r.area, r.npp, r.sku); const o = { tot: u(nTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l" title="${esc(r.name)}">${esc(r.npp)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>
-      ${adjInput(k, nAdj(r), k in S.nppAdj, 'NPP')}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td class="coc">${fn(u(r.mont || 0, r.sku))}</td><td class="coc">${fn(u(r.ecom, r.sku))}</td><td class="coc">${fn(u(r.cp, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
+      ${adjInput(k, nAdj(r), k in S.nppAdj, 'NPP', r.sku)}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td class="coc">${fn(u(r.mont || 0, r.sku))}</td><td class="coc">${fn(u(r.ecom, r.sku))}</td><td class="coc">${fn(u(r.cp, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderNppDetail() {
@@ -460,7 +461,7 @@
   }
   function onAdj(ev, level) {
     const inp = ev.target; if (!inp.matches('td.adj input')) return;
-    const k = inp.dataset.k; const v = Math.round(+inp.value || 0);
+    const k = inp.dataset.k; const raw = +inp.value || 0; const v = S.unit === 'hl' ? Math.round(raw / (E.hlOf(S.ctx, inp.dataset.sku) || 1)) : Math.round(raw);
     const ov = level === 'area' ? S.areaAdj : S.nppAdj; if (v) ov[k] = v; else delete ov[k];
     if (S.user) { S.dirty.add((level === 'area' ? 'AREA' : 'NPP') + '|' + k); syncStatus(); }
     scheduleSave();
@@ -978,11 +979,11 @@
   $('#coTpl').addEventListener('click', () => { if (!S.ctx) return toast('Cần nạp Target M-1 và Sale Out trước'); try { exportTemplate(); } catch (e) { toast('Lỗi: ' + e.message); } });
   $('#areaReset').addEventListener('click', () => { S.areaAdj = {}; S.nppAdj = {}; computeNpp(); renderAll(); scheduleSave(); toast('Đã đặt lại Adjust Area'); });
   $('#nppReset').addEventListener('click', () => { S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); toast('Đã đặt lại Adjust Distributor'); });
-  $('#btnExport').addEventListener('click', (e) => { e.stopPropagation(); const m = $('#exportMenu'); m.hidden = !m.hidden; $('#expArea').hidden = !!(S.viewer && S.user && S.user.role === 'ASM'); });
+  $('#btnExport').addEventListener('click', (e) => { e.stopPropagation(); const m = $('#exportMenu'); m.hidden = !m.hidden; const asm = !!(S.user && S.user.role === 'ASM'); $('#expArea').hidden = asm; $('#expAll').hidden = asm; });
   document.addEventListener('click', () => ($('#exportMenu').hidden = true));
   $('#exportMenu').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-exp]'); if (!b) return;
-    try { const k = b.dataset.exp; if (k === 'all') exportAll(); else exportLevel(k); } catch (err) { toast('Lỗi xuất file: ' + err.message); }
+    try { const k = b.dataset.exp; if (S.user && S.user.role === 'ASM' && k !== 'npp') return toast('Tài khoản ASM chỉ xuất được Distributor'); if (k === 'all') exportAll(); else exportLevel(k); } catch (err) { toast('Lỗi xuất file: ' + err.message); }
   });
 
   $('#monthM').addEventListener('change', (e) => {
