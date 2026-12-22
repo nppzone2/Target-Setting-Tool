@@ -12,7 +12,7 @@ Link: https://nppzone2.github.io/Target-Setting-Tool/area-distributor/
 | Target M-1 theo Distributor | TargetDistributor | `Area`, `Distributor_Name`, `ShortCode`, `calendar_month`, `Target (Case)`, `Target (Htls)` |
 | Sale Out by Segment | DIP Power BI | `Area_Name`, `Seller_Name`, `Outlet_Name`, `Outlet_Segment`, `OrderMonth`, `ShortCode`, `Quantity` |
 | CP / Ecom (tuỳ chọn) | Tự nhập hoặc template của tool | `NPP` (hoặc `Distributor_Name`), `ShortCode`, `CP`, `Ecom` |
-| Target Area (tuỳ chọn) | TargetArea Upload | `Item_Code` × `<Area>\nFinal_Target` – nguồn thay thế cho thẻ Target Distributor |
+| Target Area (tuỳ chọn) | TargetArea Upload | `Item_Code` × `<Area>\nFinal_Target` – nạp ở thẻ Raw Data, nguồn thay thế cho thẻ Target Distributor |
 
 ## Tháng chia và lưu source theo tháng
 - Chọn **Tháng M** ở thẻ 1. Raw Data (nếu chưa chọn, tool lấy tháng kế tiếp của file Target M-1). M-1 = tháng trước M; L3M = 3 tháng đủ dữ liệu gần nhất trong file Sale Out trước M-1; LY = cùng tháng M năm trước. Tool báo nếu file Target M-1 không đúng tháng M-1.
@@ -43,6 +43,12 @@ NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + 
 - Tỷ trọng = Sale Out BQ L3M của NPP theo SKU (đã loại Company/Office); không có thì theo Target M-1, sau đó theo tổng Sale Out NPP.
 - Sau khi chia, CP + Ecom được cộng thẳng vào NPP được chỉ định.
 - NPP đã dừng có thể gộp vào NPP nhận (thiết lập `P468>P449`).
+
+**Theo dõi khi Adjust**
+- Thanh **Total Target** cố định phía trên thẻ Area / Distributor: tổng và từng Area (hoặc từng NPP), cập nhật ngay khi Adjust. Tổng Adjust chưa về 0 thì ô tổng chuyển đỏ.
+- Bảng chi tiết có dòng tổng cho từng SKU (thẻ Area) hoặc từng Area × SKU (thẻ Distributor); dòng có tổng Adjust ≠ 0 tô đỏ.
+- Bộ lọc: Area, SKU (thẻ Area); Area, Distributor, SKU (thẻ Distributor).
+- File Excel có nhiều sheet: tool tự tìm sheet đúng định dạng; nếu không nhận được, thông báo lỗi kèm dòng tiêu đề tìm thấy.
 
 Cột growth (M vs M-1, M vs L3M, M vs LY) so sánh Target tổng (gồm CP + Ecom) với Target M-1 và Sale Out đầy đủ. HL/Case lấy từ file Target M-1; SKU không có thì giả định 0,0792 (Strongbow 0,0768).
 

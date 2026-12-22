@@ -24,14 +24,14 @@
 
   /* ---------- file reading (worker with fallback) ---------- */
   function readAoaMain(buf) {
-    const wb = XLSX.read(buf, { type: 'array', dense: true });
-    return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
+    const wb = XLSX.read(buf, { type: 'array' });
+    return wb.SheetNames.map((n) => ({ name: n, aoa: XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }) }));
   }
   function readAoa(file) {
     return file.arrayBuffer().then((buf) => new Promise((resolve, reject) => {
       let w;
       try {
-        const code = `importScripts(${JSON.stringify(XLSX_URL)});onmessage=function(e){try{var wb=XLSX.read(e.data,{type:'array',dense:true});postMessage({ok:1,aoa:XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:null})})}catch(err){postMessage({ok:0,msg:String(err)})}}`;
+        const code = `importScripts(${JSON.stringify(XLSX_URL)});onmessage=function(e){try{var wb=XLSX.read(e.data,{type:'array'});postMessage({ok:1,aoa:wb.SheetNames.map(function(n){return {name:n,aoa:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:null})}})})}catch(err){postMessage({ok:0,msg:String(err)})}}`;
         w = new Worker(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
       } catch (e) { w = null; }
       const copy = buf.slice(0);
@@ -44,13 +44,23 @@
 
   /* ---------- load handlers ---------- */
   const status = (id, cls, txt) => { const s = $('#' + id); s.textContent = txt; const d = s.closest('.drop'); if (d) d.className = 'drop' + (d.dataset.slim ? ' slim' : '') + (cls ? ' ' + cls : ''); };
-  function loadAoa(key, aoa, fname) {
+  // thử từng sheet trong file, lấy sheet đầu tiên đọc được
+  const PARSERS = { so: (a) => E.compactSO(a), m1: (a) => E.parseM1(a), region: (a) => E.parseAreaTarget(a, $('#optRegionKind').value), area: (a) => E.parseAreaTarget(a, $('#optAreaKind').value), co: (a) => E.parseCO(a) };
+  function pickSheet(key, input) {
+    const sheets = Array.isArray(input) && input.length && input[0] && input[0].aoa ? input : [{ name: '', aoa: input || [] }];
+    let firstErr = null;
+    for (const sh of sheets) { try { PARSERS[key](sh.aoa); return sh.aoa; } catch (e) { if (!firstErr) firstErr = e; } }
+    const head = ((sheets[0].aoa || []).find((r) => r && r.some((x) => x != null && x !== '')) || []).filter((x) => x != null && x !== '').slice(0, 8).join(' | ');
+    throw new Error((firstErr ? firstErr.message : 'File trống.') + (head ? ` Dòng đầu file: ${head}` : ' File không có dữ liệu.'));
+  }
+  function loadAoa(key, input, fname) {
     const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO' }[key];
     try {
+      const aoa = pickSheet(key, input);
       if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
       if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
       if (key === 'region') { S.raw.regionAoa = aoa; S.raw.regionName = fname; S.areaAdj = {}; }
-      if (key === 'area') { S.raw.areaAoa = aoa; S.raw.areaName = fname; }
+      if (key === 'area') { S.raw.areaAoa = aoa; S.raw.areaName = fname; S.src = 'file'; $$('input[name=src]').forEach((r) => (r.checked = r.value === 'file')); toast('Thẻ Target Distributor chuyển sang dùng file Target Area'); }
       if (key === 'co') {
         const c = E.parseCO(aoa); S.co = {}; Object.keys(c).forEach((k) => { if (c[k].cp || c[k].ecom) S.co[k] = { cp: Math.round(c[k].cp), ecom: Math.round(c[k].ecom) }; });
         S.raw.coName = fname; $('#sCO').textContent = `${fname} · ${Object.keys(S.co).length} dòng NPP × SKU`;
@@ -210,6 +220,22 @@
     $('#coDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>SO BQ 3 tháng – CP</th><th>SO BQ 3 tháng – Ecom</th><th>CP (Case)</th><th>Ecom (Case)</th><th>Tổng Company/Office</th></tr></thead><tbody>${rows.map(coRowHtml).join('') || '<tr><td colspan="8" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
   }
 
+  /* ---------- filters ---------- */
+  const F = { aA: '', aS: '', nA: '', nN: '', nS: '' };
+  const fArea = (r) => (!F.aA || r.area === F.aA) && (!F.aS || r.sku === F.aS);
+  const fNpp = (r) => (!F.nA || r.area === F.nA) && (!F.nN || r.npp === F.nN) && (!F.nS || r.sku === F.nS);
+  const filtTxt = (parts) => { const p = parts.filter(Boolean); return p.length ? ' · Lọc: ' + p.map(esc).join(', ') : ''; };
+  function skuOrder(rows) { const w = {}; rows.forEach((r) => { w[r.sku] = (w[r.sku] || 0) + (r.split || 0) + (r.t1 || 0); }); return [...new Set(rows.map((r) => r.sku))].sort((x, y) => (w[y] - w[x]) || coll.compare(x, y)); }
+
+  /* sticky total strip */
+  function totStrip(el, chips, total, label) {
+    const d = (o) => { const pct = E.growth(o.tot, o.t1); const adj = Math.round(o.adj);
+      return `${adj ? `<span class="${adj > 0 ? 'up' : 'dn'}">Adjust ${fs(o.adj)}</span> · ` : ''}vs M-1 ${fp(pct)}`; };
+    const bad = Math.round(total.adjNet || 0) !== 0;
+    el.innerHTML = `<div class="tchip main ${bad ? 'bad' : ''}"><div class="n">${label}</div><div class="v">${fn(total.tot)} <span style="font-size:12px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="d">${bad ? `Adjust chưa cân: ${fs(total.adjNet)}` : `Adjust đã cân · vs M-1 ${fp(E.growth(total.tot, total.t1))}`}</div></div>` +
+      chips.map((c) => `<div class="tchip"><div class="n">${esc(c.name)}</div><div class="v">${fn(c.o.tot)}</div><div class="d">${d(c.o)}</div></div>`).join('');
+  }
+
   /* ---------- AREA render ---------- */
   const AF = { adj: aAdj, fin: aFin, tot: aTot };
   function areaChecks() {
@@ -218,26 +244,32 @@
     return Object.keys(reg).map((s) => ({ sku: s, target: Math.max(0, Math.round(reg[s]) - Math.round(co[s] || 0)), fin: fin[s] || 0 })).filter((x) => x.target !== x.fin);
   }
   function renderArea() {
-    if (!(S.ctx && S.areaRows.length)) { ['#areaKpi', '#areaSum', '#areaDet', '#areaConcl'].forEach((s) => ($(s).innerHTML = '')); $('#areaAlert').hidden = true; $('#areaLead').textContent = 'Nạp đủ 3 file Target Region, Target M-1 và Sale Out để tool chia Target Region xuống Area.'; return; }
-    const rows = S.areaRows; const areas = [...new Set(rows.map((r) => r.area))];
+    if (!(S.ctx && S.areaRows.length)) { ['#areaKpi', '#areaSum', '#areaDet', '#areaConcl', '#areaTot'].forEach((s) => ($(s).innerHTML = '')); $('#areaAlert').hidden = true; $('#areaLead').textContent = 'Nạp đủ 3 file Target Region, Target M-1 và Sale Out để tool chia Target Region xuống Area.'; return; }
+    fillSelect('#areaFilt', [...new Set(S.areaRows.map((r) => r.area))]); fillSelect('#areaSku', skuOrder(S.areaRows));
+    F.aA = $('#areaFilt').value; F.aS = $('#areaSku').value;
+    const rows = S.areaRows.filter(fArea); const areas = [...new Set(rows.map((r) => r.area))];
     const hasIn = S.raw.region.format === 'area';
+    // total strip: chips theo Area (áp lọc SKU), tổng Region
+    const rS = S.areaRows.filter((r) => !F.aS || r.sku === F.aS);
+    const totAll = agg(rS, AF); totAll.adjNet = rS.reduce((a, r) => a + aAdj(r), 0);
+    totStrip($('#areaTot'), [...new Set(rS.map((r) => r.area))].map((a) => ({ name: a, o: agg(rS.filter((r) => r.area === a), AF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.aS ? ' · ' + esc(F.aS) : ''}`);
     let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
     const line = (name, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(name)}</td>${hasIn ? `<td>${fn(o.input)}</td>` : ''}<td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td>${fn(o.co)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
     const per = areas.map((a) => ({ a, o: agg(rows.filter((r) => r.area === a), AF) }));
     per.forEach((x) => (h += line(x.a, x.o)));
-    const tot = agg(rows, AF); h += line('Tổng Region', tot, 'tot');
+    const tot = agg(rows, AF); h += line(F.aA || F.aS ? 'Tổng (theo lọc)' : 'Tổng Region', tot, 'tot');
     $('#areaSum').innerHTML = h + '</tbody>';
-    $('#areaKpi').innerHTML = kpiHtml(tot, `Target ${fm(S.ctx.M)} – Region`);
+    $('#areaKpi').innerHTML = kpiHtml(tot, `Target ${fm(S.ctx.M)}${filtTxt([F.aA, F.aS]) || ' – Region'}`);
     const ch = areaChecks(); const al = $('#areaAlert'); al.hidden = false;
-    if (ch.length) { al.className = 'alert'; al.innerHTML = `<b>${ch.length} SKU</b> có tổng Target Final khác (Target Region − CP − Ecom): ` + ch.slice(0, 12).map((c) => `${esc(c.sku)} (${c.fin - c.target > 0 ? '+' : ''}${nf0.format(c.fin - c.target)} case)`).join(', ') + (ch.length > 12 ? '…' : ''); }
-    else { al.className = 'alert ok'; al.textContent = 'Tổng Target Area (Final + CP + Ecom) khớp Target Region ở tất cả SKU.'; }
+    if (ch.length) { al.className = 'alert'; al.innerHTML = `<b>${ch.length} SKU</b> có tổng Adjust chưa về 0: ` + ch.slice(0, 12).map((c) => `${esc(c.sku)} (${c.fin - c.target > 0 ? '+' : ''}${nf0.format(c.fin - c.target)} case)`).join(', ') + (ch.length > 12 ? '…' : ''); }
+    else { al.className = 'alert ok'; al.textContent = 'Tổng Adjust từng SKU bằng 0: Target Area tổng khớp Target Region.'; }
     const v = per.map((x) => ({ ...x, g: E.growth(x.o.tot, x.o.ly) })).filter((x) => x.g != null).sort((x, y) => y.g - x.g);
-    let li = `<li>Target ${fm(S.ctx.M)} toàn Region: ${fn(tot.tot)} ${unitName()} (gồm CP + Ecom ${fn(tot.co)}), ${fp(E.growth(tot.tot, tot.t1))} so với M-1, ${fp(E.growth(tot.tot, tot.l3m))} so với BQ 3 tháng, ${fp(E.growth(tot.tot, tot.ly))} so với cùng kỳ.</li>`;
+    let li = `<li>Target ${fm(S.ctx.M)}${filtTxt([F.aA, F.aS])}: ${fn(tot.tot)} ${unitName()} (gồm CP + Ecom ${fn(tot.co)}), ${fp(E.growth(tot.tot, tot.t1))} so với M-1, ${fp(E.growth(tot.tot, tot.l3m))} so với BQ 3 tháng, ${fp(E.growth(tot.tot, tot.ly))} so với cùng kỳ.</li>`;
     if (v.length > 1) li += `<li>Tăng mạnh nhất so với cùng kỳ: ${esc(v[0].a)} (${fp(v[0].g)}); thấp nhất: ${esc(v[v.length - 1].a)} (${fp(v[v.length - 1].g)}). Dùng cột Adjust nếu cần cân lại.</li>`;
     li += ch.length ? `<li>Còn ${ch.length} SKU có tổng Adjust ≠ 0, cần cân lại trước khi chia NPP.</li>` : '<li>Tổng Adjust bằng 0, Target Final sẵn sàng chuyển sang thẻ Target Distributor.</li>';
     $('#areaConcl').innerHTML = `<h3>Kết luận</h3><ul>${li}</ul>`;
-    $('#areaLead').textContent = `Target Region ${fm(S.ctx.M)} trừ CP + Ecom, phần còn lại chia xuống ${areas.length} Area theo tỷ trọng Sale Out BQ ${fm(S.ctx.L3M[0])}–${fm(S.ctx.L3M[S.ctx.L3M.length - 1])} (đã loại segment Company/Office).`;
-    fillSelect('#areaFilt', areas); renderAreaDetail();
+    $('#areaLead').textContent = `Target Region ${fm(S.ctx.M)} trừ CP + Ecom, phần còn lại chia xuống Area theo tỷ trọng Sale Out BQ ${fm(S.ctx.L3M[0])}–${fm(S.ctx.L3M[S.ctx.L3M.length - 1])} (đã loại segment Company/Office).`;
+    renderAreaDetail();
   }
   function areaRowHtml(r) {
     const k = K(r.area, r.sku); const o = { tot: u(aTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
@@ -245,10 +277,14 @@
       ${adjInput(k, aAdj(r), k in S.areaAdj)}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td>${fn(u(r.co, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}${ruleTd(r)}</tr>`;
   }
+  function grpRow(label, rs, F2, cols) {
+    const o = agg(rs, F2); const net = rs.reduce((a, r) => a + F2.adj(r), 0); const bad = Math.round(net) !== 0;
+    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td>${cols === 2 ? `<td>${o.hasInput ? fn(o.input) : '–'}</td>` : `<td>${fn(u(rs[0].areaTarget, rs[0].sku))}</td>`}<td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}<td></td></tr>`;
+  }
   function renderAreaDetail() {
-    const fa = $('#areaFilt').value, q = $('#areaSku').value.trim().toUpperCase();
-    const rows = S.areaRows.filter((r) => (!fa || r.area === fa) && (!q || r.sku.toUpperCase().includes(q)));
-    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target input</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th><th class="l">Nguyên tắc</th></tr></thead><tbody>${rows.map(areaRowHtml).join('') || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    const rows = S.areaRows.filter(fArea); let body = '';
+    skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2); });
+    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target input</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th><th class="l">Nguyên tắc</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
   }
 
   /* ---------- NPP render ---------- */
@@ -259,9 +295,18 @@
     return Object.keys(t).filter((k) => Math.round(t[k] || 0) !== Math.round(fin[k] || 0)).map((k) => ({ k, target: Math.round(t[k]), fin: fin[k] || 0 }));
   }
   function renderNpp() {
-    ['#nppKpi', '#nppSum', '#nppDet', '#nppConcl'].forEach((s) => ($(s).innerHTML = '')); $('#nppAlert').hidden = true;
+    ['#nppKpi', '#nppSum', '#nppDet', '#nppConcl', '#nppTot'].forEach((s) => ($(s).innerHTML = '')); $('#nppAlert').hidden = true;
+    $('#srcNote').textContent = S.src === 'file' ? (S.raw.areaExt ? `Đang dùng file ${S.raw.areaName} (${S.raw.areaExt.kindUsed}), tool tự trừ CP + Ecom của từng Area.` : 'Chưa có file Target Area: nạp ở thẻ 1. Raw Data.') : 'Đang dùng cột Target Final ở thẻ Target Area.';
     if (!(S.ctx && S.nppRows.length)) { $('#nppLead').textContent = S.src === 'file' ? 'Cần Target M-1, Sale Out và file Target Area để chia xuống Distributor.' : 'Cần Target M-1, Sale Out và kết quả ở thẻ Target Area để chia xuống Distributor.'; return; }
-    const rows = S.nppRows; const areas = [...new Set(rows.map((r) => r.area))];
+    fillSelect('#nppFiltA', [...new Set(S.nppRows.map((r) => r.area))]);
+    fillSelect('#nppFiltN', [...new Set(S.nppRows.filter((r) => !$('#nppFiltA').value || r.area === $('#nppFiltA').value).map((r) => r.npp))].sort(coll.compare));
+    fillSelect('#nppSku', skuOrder(S.nppRows));
+    F.nA = $('#nppFiltA').value; F.nN = $('#nppFiltN').value; F.nS = $('#nppSku').value;
+    const rows = S.nppRows.filter(fNpp); const areas = [...new Set(rows.map((r) => r.area))];
+    // total strip: chips theo NPP (áp lọc Area + SKU)
+    const rS = S.nppRows.filter((r) => (!F.nA || r.area === F.nA) && (!F.nS || r.sku === F.nS));
+    const totAll = agg(rS, NF); totAll.adjNet = rS.reduce((a, r) => a + nAdj(r), 0);
+    totStrip($('#nppTot'), [...new Set(rS.map((r) => r.npp))].map((n) => ({ name: n, o: agg(rS.filter((r) => r.npp === n), NF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.nA ? ' · ' + esc(F.nA) : ''}${F.nS ? ' · ' + esc(F.nS) : ''}`);
     let h = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
     const line = (a, n, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(a)}</td><td class="l">${esc(n)}</td><td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
     const per = [];
@@ -270,21 +315,20 @@
       npps.forEach((n) => { const o = agg(ra.filter((r) => r.npp === n), NF); per.push({ n, o, g: E.growth(o.tot, o.ly) }); h += line(a, n, o); });
       if (npps.length > 1) h += line(a, 'Tổng Area', agg(ra, NF), 'sub');
     });
-    const tot = agg(rows, NF); h += line('Tổng Region', '', tot, 'tot');
+    const tot = agg(rows, NF); h += line(F.nA || F.nN || F.nS ? 'Tổng (theo lọc)' : 'Tổng Region', '', tot, 'tot');
     $('#nppSum').innerHTML = h + '</tbody>';
-    $('#nppKpi').innerHTML = kpiHtml(tot, `Target ${fm(S.ctx.M)} – Distributor`);
+    $('#nppKpi').innerHTML = kpiHtml(tot, `Target ${fm(S.ctx.M)}${filtTxt([F.nA, F.nN, F.nS]) || ' – Distributor'}`);
     const ch = nppChecks(); const al = $('#nppAlert'); al.hidden = false;
-    if (ch.length) { al.className = 'alert'; al.innerHTML = `<b>${ch.length} dòng Area × SKU</b> có tổng Target Final NPP khác Target Final Area: ` + ch.slice(0, 12).map((c) => `${esc(c.k.replace('\t', ' · '))} (${c.fin - c.target > 0 ? '+' : ''}${nf0.format(c.fin - c.target)})`).join(', ') + (ch.length > 12 ? '…' : ''); }
-    else { al.className = 'alert ok'; al.textContent = 'Tổng Target Final các NPP khớp Target Final Area ở tất cả Area × SKU; CP + Ecom đã cộng vào NPP được chỉ định.'; }
+    if (ch.length) { al.className = 'alert'; al.innerHTML = `<b>${ch.length} dòng Area × SKU</b> có tổng Adjust NPP chưa về 0: ` + ch.slice(0, 12).map((c) => `${esc(c.k.replace('\t', ' · '))} (${c.fin - c.target > 0 ? '+' : ''}${nf0.format(c.fin - c.target)})`).join(', ') + (ch.length > 12 ? '…' : ''); }
+    else { al.className = 'alert ok'; al.textContent = 'Tổng Adjust NPP bằng 0 ở mọi Area × SKU; CP + Ecom đã cộng vào NPP được chỉ định.'; }
     const v = per.filter((x) => x.g != null).sort((x, y) => y.g - x.g);
-    let li = `<li>${per.length} NPP nhận Target ${fm(S.ctx.M)}: ${fn(tot.tot)} ${unitName()} (CP ${fn(tot.cp)}, Ecom ${fn(tot.ecom)}), ${fp(E.growth(tot.tot, tot.t1))} so với M-1, ${fp(E.growth(tot.tot, tot.ly))} so với cùng kỳ.</li>`;
+    let li = `<li>${per.length} NPP${filtTxt([F.nA, F.nN, F.nS])} nhận Target ${fm(S.ctx.M)}: ${fn(tot.tot)} ${unitName()} (CP ${fn(tot.cp)}, Ecom ${fn(tot.ecom)}), ${fp(E.growth(tot.tot, tot.t1))} so với M-1, ${fp(E.growth(tot.tot, tot.ly))} so với cùng kỳ.</li>`;
     if (v.length > 1) li += `<li>Tăng mạnh nhất so với cùng kỳ: ${esc(v[0].n)} (${fp(v[0].g)}); thấp nhất: ${esc(v[v.length - 1].n)} (${fp(v[v.length - 1].g)}).</li>`;
     const fb = rows.filter((r) => /Fallback/.test(r.rule) && r.split > 0).length;
     if (fb) li += `<li>${fb} dòng không có Sale Out 3 tháng nên chia theo phương án dự phòng (xem cột Nguyên tắc).</li>`;
     li += ch.length ? `<li>Còn ${ch.length} dòng có tổng Adjust ≠ 0, cần cân lại.</li>` : '<li>Tổng NPP đã khớp Target Area.</li>';
     $('#nppConcl').innerHTML = `<h3>Kết luận</h3><ul>${li}</ul>`;
     $('#nppLead').textContent = `Target Final Area (${S.src === 'file' ? 'file ' + (S.raw.areaName || '') + ' trừ CP + Ecom' : 'thẻ Target Area'}) chia cho NPP theo tỷ trọng Sale Out BQ ${fm(S.ctx.L3M[0])}–${fm(S.ctx.L3M[S.ctx.L3M.length - 1])} đã loại Company/Office, sau đó cộng CP + Ecom.`;
-    fillSelect('#nppFiltA', areas); fillSelect('#nppFiltN', [...new Set(rows.map((r) => r.npp))].sort(coll.compare));
     renderNppDetail();
   }
   function nppRowHtml(r) {
@@ -294,9 +338,13 @@
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}${ruleTd(r)}</tr>`;
   }
   function renderNppDetail() {
-    const fa = $('#nppFiltA').value, fnp = $('#nppFiltN').value, q = $('#nppSku').value.trim().toUpperCase();
-    const rows = S.nppRows.filter((r) => (!fa || r.area === fa) && (!fnp || r.npp === fnp) && (!q || r.sku.toUpperCase().includes(q)));
-    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Final Area</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th><th class="l">Nguyên tắc</th></tr></thead><tbody>${rows.map(nppRowHtml).join('') || '<tr><td colspan="17" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    const rows = S.nppRows.filter(fNpp); let body = ''; const order = skuOrder(S.nppRows);
+    [...new Set(rows.map((r) => r.area))].forEach((a) => order.forEach((s) => {
+      const rs = rows.filter((r) => r.area === a && r.sku === s); if (!rs.length) return;
+      body += rs.map(nppRowHtml).join('');
+      body += grpRow(`Tổng ${esc(a)} · ${esc(s)}`, rs, NF, 3);
+    }));
+    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Final Area</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th><th class="l">Nguyên tắc</th></tr></thead><tbody>${body || '<tr><td colspan="17" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
   }
 
   function renderAll() {
@@ -325,16 +373,11 @@
     const inp = ev.target; if (!inp.matches('td.adj input')) return;
     const k = inp.dataset.k; const v = Math.round(+inp.value || 0);
     const ov = level === 'area' ? S.areaAdj : S.nppAdj; if (v) ov[k] = v; else delete ov[k];
-    const row = level === 'area' ? S.areaRows.find((r) => K(r.area, r.sku) === k) : S.nppRows.find((r) => K(r.area, r.npp, r.sku) === k);
-    if (!row) return;
-    inp.value = v; inp.classList.toggle('chg', !!v); scheduleSave();
-    swapRow(inp.closest('tr'), level === 'area' ? areaRowHtml(row) : nppRowHtml(row));
-    if (level === 'area') { if (S.src === 'tab') { S.nppAdj = {}; computeNpp(); renderNpp(); } renderAreaSummaryOnly(); }
-    else { renderNppSummaryOnly(); }
+    scheduleSave();
+    const tbl = level === 'area' ? '#areaDet' : '#nppDet'; const sc = $(tbl).parentElement.scrollTop, ws = window.scrollY;
+    if (level === 'area') { if (S.src === 'tab') { S.nppAdj = {}; computeNpp(); renderNpp(); } renderArea(); } else renderNpp();
+    window.scrollTo(0, ws); restore(tbl, sc, k);
   }
-  // re-render summaries without touching the detail table (keeps focus while typing)
-  function renderAreaSummaryOnly() { const sc = $('#areaDet').parentElement.scrollTop; const act = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null; renderArea(); restore('#areaDet', sc, act); }
-  function renderNppSummaryOnly() { const sc = $('#nppDet').parentElement.scrollTop; const act = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.k : null; renderNpp(); restore('#nppDet', sc, act); }
   function restore(tbl, sc, k) { $(tbl).parentElement.scrollTop = sc; if (k) { const el = document.querySelector(`${tbl} input[data-k="${CSS.escape(k)}"]`); if (el) el.focus(); } }
 
   /* ---------- export ---------- */
@@ -437,7 +480,7 @@
     const st = rec && rec.settings;
     if (st) {
       $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map;
-      S.src = st.src || 'tab'; $$('input[name=src]').forEach((r) => (r.checked = r.value === S.src)); $('#srcFile').hidden = S.src !== 'file';
+      S.src = st.src || 'tab'; $$('input[name=src]').forEach((r) => (r.checked = r.value === S.src));
     }
     labelM1(); labelSO();
     if (S.raw.coName) $('#sCO').textContent = `${S.raw.coName} · ${Object.keys(S.co).length} dòng NPP × SKU`;
@@ -482,10 +525,13 @@
   $('#optAreaKind').addEventListener('change', () => { S.nppAdj = {}; recompute(); scheduleSave(); });
   $$('.tab').forEach((b) => b.addEventListener('click', () => { $$('.tab').forEach((x) => x.classList.toggle('on', x === b)); $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab)); }));
   $$('#unit button').forEach((b) => b.addEventListener('click', () => { $$('#unit button').forEach((x) => x.classList.toggle('on', x === b)); S.unit = b.dataset.u; renderAll(); }));
-  $$('input[name=src]').forEach((r) => r.addEventListener('change', () => { S.src = $('input[name=src]:checked').value; $('#srcFile').hidden = S.src !== 'file'; S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); }));
+  $$('input[name=src]').forEach((r) => r.addEventListener('change', () => { S.src = $('input[name=src]:checked').value; S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); }));
   $('#coFiltA').addEventListener('change', renderCoDetail); $('#coFiltN').addEventListener('change', renderCoDetail); $('#coSku').addEventListener('input', renderCoDetail); $('#coOnly').addEventListener('change', renderCoDetail);
-  $('#areaFilt').addEventListener('change', renderAreaDetail); $('#areaSku').addEventListener('input', renderAreaDetail);
-  $('#nppFiltA').addEventListener('change', renderNppDetail); $('#nppFiltN').addEventListener('change', renderNppDetail); $('#nppSku').addEventListener('input', renderNppDetail);
+  ['#areaFilt', '#areaSku'].forEach((x) => $(x).addEventListener('change', renderArea));
+  $('#areaClearF').addEventListener('click', () => { $('#areaFilt').value = ''; $('#areaSku').value = ''; renderArea(); });
+  $('#nppFiltA').addEventListener('change', () => { $('#nppFiltN').value = ''; renderNpp(); });
+  ['#nppFiltN', '#nppSku'].forEach((x) => $(x).addEventListener('change', renderNpp));
+  $('#nppClearF').addEventListener('click', () => { $('#nppFiltA').value = ''; $('#nppFiltN').value = ''; $('#nppSku').value = ''; renderNpp(); });
   $('#coDet').addEventListener('change', onCo);
   $('#areaDet').addEventListener('change', (e) => onAdj(e, 'area')); $('#nppDet').addEventListener('change', (e) => onAdj(e, 'npp'));
   $('#coFill').addEventListener('click', () => { if (!S.ctx) return; S.coRows.forEach((r) => { const cp = Math.round(r.refCp), ec = Math.round(r.refEcom); const k = K(r.npp, r.sku); if (cp > 0 || ec > 0) S.co[k] = { cp: Math.max(0, cp), ecom: Math.max(0, ec) }; else delete S.co[k]; }); S.nppAdj = {}; recompute(); scheduleSave(); toast('Đã điền CP/Ecom theo SO BQ 3 tháng'); });
