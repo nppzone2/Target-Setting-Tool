@@ -99,6 +99,12 @@
         <span class="drop-h">Dùng cho thẻ Target Distributor khi không lấy từ thẻ Target Area</span>
         <span class="drop-s" id="sArea">Chưa chọn file</span>
       </label>
+      <label class="drop opt">
+        <input type="file" accept=".xlsx,.xls,.csv" id="fMont">
+        <span class="drop-t">MONT <span class="tag">Tuỳ chọn</span></span>
+        <span class="drop-h">Forecast target outlet MONT (hl) theo NPP × SKU</span>
+        <span class="drop-s" id="sMont">Chưa chọn file</span>
+      </label>
     </div>
     <details class="settings">
       <summary>Thiết lập nguyên tắc chia</summary>
@@ -118,6 +124,9 @@
         <label>Link máy chủ (Apps Script)
           <input type="text" id="optServer" placeholder="https://script.google.com/macros/s/.../exec">
         </label>
+        <label>Đổi mã SKU file MONT (VD: TSD20&gt;TSD)
+          <input type="text" id="optMontSku" value="TSD20>TSD">
+        </label>
         <label>Gộp NPP đã dừng vào NPP nhận (VD: P468&gt;P449)
           <input type="text" id="optMap" value="P468>P449">
         </label>
@@ -125,9 +134,9 @@
       <p class="muted small">Luồng chia: Target Region − (CP + Ecom) → chia Area → chia NPP theo Sale Out BQ 3 tháng đã loại segment Company/Office → cộng CP + Ecom vào NPP được chỉ định. Các cột growth so sánh trên Target tổng (đã gồm CP + Ecom) với Sale Out đầy đủ.</p>
     </details>
   </div>
-    <div class="sec-head co-head"><h2>Company/Office (CP + Ecom)</h2></div>
+    <div class="sec-head co-head"><h2>Company/Office (CP + Ecom) và MONT</h2></div>
     <p class="lead" id="coLead">Nhập số CP và Ecom theo NPP × ShortCode (Case). Tổng CP + Ecom được trừ khỏi Target Region trước khi chia Area, sau đó cộng lại cho đúng NPP.</p>
-    <div class="kpis k3" id="coKpi"></div>
+    <div class="kpis" id="coKpi"></div>
     <div class="alert" id="coAlert" hidden></div>
     <div class="card">
       <div class="tbl-head">

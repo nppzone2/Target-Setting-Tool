@@ -6,7 +6,7 @@
   const E = window.Engine, $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
   const K = E.K;
   const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-  const S = { raw: {}, unit: 'case', src: 'tab', ctx: null, areaRows: [], nppRows: [], coRows: [], co: {}, areaAdj: {}, nppAdj: {}, user: null, token: null, viewer: false, snap: null, vMonth: null, dirty: new Set(), meta: {} };
+  const S = { mont: {}, raw: {}, unit: 'case', src: 'tab', ctx: null, areaRows: [], nppRows: [], coRows: [], co: {}, areaAdj: {}, nppAdj: {}, user: null, token: null, viewer: false, snap: null, vMonth: null, dirty: new Set(), meta: {} };
 
   /* ---------- formatting ---------- */
   const fm = (m) => (m ? String(m % 100).padStart(2, '0') + '/' + Math.floor(m / 100) : '–');
@@ -45,7 +45,7 @@
   /* ---------- load handlers ---------- */
   const status = (id, cls, txt) => { const s = $('#' + id); s.textContent = txt; const d = s.closest('.drop'); if (d) d.className = 'drop' + (d.dataset.slim ? ' slim' : '') + (cls ? ' ' + cls : ''); };
   // thử từng sheet trong file, lấy sheet đầu tiên đọc được
-  const PARSERS = { so: (a) => E.compactSO(a), m1: (a) => E.parseM1(a), region: (a) => E.parseAreaTarget(a, $('#optRegionKind').value), area: (a) => E.parseAreaTarget(a, $('#optAreaKind').value), co: (a) => E.parseCO(a) };
+  const PARSERS = { mont: (a) => E.parseMONT(a), so: (a) => E.compactSO(a), m1: (a) => E.parseM1(a), region: (a) => E.parseAreaTarget(a, $('#optRegionKind').value), area: (a) => E.parseAreaTarget(a, $('#optAreaKind').value), co: (a) => E.parseCO(a) };
   function pickSheet(key, input) {
     const sheets = Array.isArray(input) && input.length && input[0] && input[0].aoa ? input : [{ name: '', aoa: input || [] }];
     let firstErr = null;
@@ -54,10 +54,11 @@
     throw new Error((firstErr ? firstErr.message : 'File trống.') + (head ? ` Dòng đầu file: ${head}` : ' File không có dữ liệu.'));
   }
   function loadAoa(key, input, fname) {
-    const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO' }[key];
+    const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO', mont: 'sMont' }[key];
     try {
       const aoa = pickSheet(key, input);
       if (S.adminServer) leaveServerView();
+      if (key === 'mont') { S.raw.mont = E.parseMONT(aoa); S.raw.montName = fname; }
       if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
       if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
       if (key === 'region') { S.raw.regionAoa = aoa; S.raw.regionName = fname; S.areaAdj = {}; }
@@ -83,15 +84,17 @@
   function opts() {
     const map = {};
     $('#optMap').value.split(/[,;\n]/).forEach((p) => { const m = p.split('>').map((x) => x.trim()); if (m[0] && m[1]) map[m[0]] = m[1]; });
-    return { segment: $('#optSegment').value, ecomKeywords: $('#optKeep').value.split(','), mapping: map, M: S.month || null };
+    return { segment: $('#optSegment').value, ecomKeywords: $('#optKeep').value.split(','), mapping: map, M: S.month || null, montOutlets: S.raw.mont ? new Set(S.raw.mont.outlets) : null };
   }
 
   /* ---------- Company/Office helpers ---------- */
   const nppArea = (n) => { const c = S.ctx; if (!c) return ''; for (const a of Object.keys(c.active)) if (c.active[a].includes(n)) return a; return ''; };
-  const coOf = (npp, sku) => S.co[K(npp, sku)] || { cp: 0, ecom: 0 };
-  function coBySku() { const o = {}; Object.keys(S.co).forEach((k) => { const s = k.split('\t')[1]; o[s] = (o[s] || 0) + S.co[k].cp + S.co[k].ecom; }); return o; }
-  function coByAreaSku() { const o = {}; Object.keys(S.co).forEach((k) => { const [n, s] = k.split('\t'); const a = nppArea(n); if (!a) return; const kk = K(a, s); o[kk] = (o[kk] || 0) + S.co[k].cp + S.co[k].ecom; }); return o; }
-  function coKeys() { return Object.keys(S.co).filter((k) => S.co[k].cp || S.co[k].ecom).map((k) => { const [n, s] = k.split('\t'); return K(nppArea(n), n, s); }).filter((k) => !k.startsWith('\t')); }
+  const coOf = (npp, sku) => { const c = S.co[K(npp, sku)] || {}; return { cp: c.cp || 0, ecom: c.ecom || 0, mont: S.mont[K(npp, sku)] || 0 }; };
+  const coTot = (k) => { const c = S.co[k] || {}; return (c.cp || 0) + (c.ecom || 0) + (S.mont[k] || 0); };
+  const coAllKeys = () => [...new Set(Object.keys(S.co).concat(Object.keys(S.mont)))];
+  function coBySku() { const o = {}; coAllKeys().forEach((k) => { const s = k.split('\t')[1]; o[s] = (o[s] || 0) + coTot(k); }); return o; }
+  function coByAreaSku() { const o = {}; coAllKeys().forEach((k) => { const [n, s] = k.split('\t'); const a = nppArea(n); if (!a) return; const kk = K(a, s); o[kk] = (o[kk] || 0) + coTot(k); }); return o; }
+  function coKeys() { return coAllKeys().filter((k) => coTot(k)).map((k) => { const [n, s] = k.split('\t'); return K(nppArea(n), n, s); }).filter((k) => !k.startsWith('\t')); }
   function regionSkus() {
     if (S.viewer) return Object.assign({}, (S.snap && S.snap.region) || {});
     const R = S.raw.region; const o = {}; if (!R) return o;
@@ -115,20 +118,38 @@
     if (!S.raw.areaAoa) status('sArea', '', 'Chưa chọn file');
     if (!S.raw.coName) $('#sCO').textContent = '';
     S.ctx = m1 && so ? E.attachSellers(E.buildContext(m1, so, opts())) : null;
-    const c = S.ctx; monthNote();
+    const c = S.ctx; monthNote(); buildMont();
     $('#period').innerHTML = c ? `Tháng chia <b>${fm(c.M)}</b> · M-1 ${fm(c.M1)} · L3M ${fm(c.L3M[0])}–${fm(c.L3M[c.L3M.length - 1])} · LY ${fm(c.LY)}${c.hasLY ? '' : ' (chưa có SO)'}` : 'Chưa có dữ liệu';
     buildCoRows();
     computeArea();
     computeNpp();
     renderAll();
   }
+  // MONT: hl theo NPP × SKU -> Case (chia HL/Case), áp dụng gộp NPP và đổi mã SKU
+  function buildMont() {
+    S.mont = {}; const m = S.raw.mont; const c = S.ctx; const unk = new Set();
+    if (!m || !c) { labelMont(); return; }
+    const map = opts().mapping; const smap = {};
+    $('#optMontSku').value.split(/[,;\n]/).forEach((p) => { const x = p.split('>').map((y) => y.trim()); if (x[0] && x[1]) smap[x[0]] = x[1]; });
+    Object.keys(m.byNppSku).forEach((k) => {
+      let [n, sku] = k.split('\t'); n = map[n] || n; sku = smap[sku] || sku;
+      if (c.hl[sku] == null) unk.add(sku);
+      const v = Math.round(m.byNppSku[k] / E.hlOf(c, sku)); if (v) S.mont[K(n, sku)] = (S.mont[K(n, sku)] || 0) + v;
+    });
+    S.montUnknown = [...unk]; labelMont();
+  }
+  function labelMont() {
+    const m = S.raw.mont; if (!m) { status('sMont', '', 'Chưa chọn file'); return; }
+    let hl = 0; Object.values(m.byNppSku).forEach((v) => (hl += v)); let cs = 0; Object.values(S.mont).forEach((v) => (cs += v));
+    status('sMont', 'ok', `${S.raw.montName || 'MONT'} · ${m.outlets.length} outlet · ${nf1.format(hl)} hl${S.ctx ? ' ≈ ' + nf0.format(cs) + ' case' : ''}${S.montUnknown && S.montUnknown.length ? ' · SKU chưa có HL/Case: ' + S.montUnknown.join(', ') : ''}`);
+  }
   function buildCoRows() {
     S.coRows = []; const c = S.ctx; if (!c) return;
     const reg = regionSkus(); const skus = new Set(Object.keys(reg).filter((s) => reg[s] > 0));
-    Object.keys(S.co).forEach((k) => skus.add(k.split('\t')[1]));
+    coAllKeys().forEach((k) => skus.add(k.split('\t')[1]));
     Object.keys(c.active).forEach((a) => c.active[a].forEach((n) => skus.forEach((s) => {
       const ref = E.coRef(c, a, n, s); const v = coOf(n, s);
-      if (!reg[s] && !v.cp && !v.ecom && !ref.cp && !ref.ecom) return;
+      if (!reg[s] && !v.cp && !v.ecom && !v.mont && !ref.cp && !ref.ecom) return;
       S.coRows.push({ area: a, npp: n, sku: s, refCp: ref.cp, refEcom: ref.ecom, reg: reg[s] || 0 });
     })));
     const w = reg; S.coRows.sort((x, y) => coll.compare(x.area, y.area) || coll.compare(x.npp, y.npp) || (w[y.sku] || 0) - (w[x.sku] || 0) || coll.compare(x.sku, y.sku));
@@ -147,7 +168,7 @@
   const aTot = (r) => aFin(r) + r.co;
   const nAdj = (r) => S.nppAdj[K(r.area, r.npp, r.sku)] || 0;
   const nFin = (r) => r.split + nAdj(r);
-  const nTot = (r) => nFin(r) + r.cp + r.ecom;
+  const nTot = (r) => nFin(r) + r.cp + r.ecom + (r.mont || 0);
 
   function areaTargetsForNpp() {
     if (S.viewer && S.snap && S.snap.areaFile) return Object.assign({}, S.snap.areaFile);
@@ -163,12 +184,12 @@
     if (S.viewer) {
       const t = S.snap ? areaTargetsForNpp() : null;
       S.nppRows = t ? E.applyPlan(S.snap.plan, t) : [];
-      S.nppRows.forEach((r) => { const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; });
+      S.nppRows.forEach((r) => { const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; r.mont = v.mont; });
       sortRows(S.nppRows); S.nppTargets = t; return;
     }
     const t = S.ctx ? areaTargetsForNpp() : null;
     S.nppRows = t ? E.splitNpp(S.ctx, t, coKeys()) : [];
-    S.nppRows.forEach((r) => { Object.assign(r, E.metrics(S.ctx, r.area, r.npp, r.sku)); const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; });
+    S.nppRows.forEach((r) => { Object.assign(r, E.metrics(S.ctx, r.area, r.npp, r.sku)); const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; r.mont = v.mont; });
     sortRows(S.nppRows); S.nppTargets = t;
   }
   function sortRows(rows) {
@@ -178,19 +199,19 @@
 
   /* ---------- aggregation & KPI ---------- */
   function agg(rows, f) {
-    const o = { input: 0, hasInput: false, split: 0, adj: 0, fin: 0, cp: 0, ecom: 0, co: 0, tot: 0, t1: 0, l3m: 0, ly: 0 };
+    const o = { input: 0, hasInput: false, split: 0, adj: 0, fin: 0, cp: 0, ecom: 0, mont: 0, co: 0, tot: 0, t1: 0, l3m: 0, ly: 0 };
     rows.forEach((r) => {
       const x = (v) => u(v, r.sku);
       if (r.input != null) { o.input += x(r.input); o.hasInput = true; }
       o.split += x(r.split); o.adj += x(f.adj(r)); o.fin += x(f.fin(r)); o.tot += x(f.tot(r));
-      if (r.cp != null) { o.cp += x(r.cp); o.ecom += x(r.ecom); } if (r.co != null) o.co += x(r.co);
+      if (r.cp != null) { o.cp += x(r.cp); o.ecom += x(r.ecom); o.mont += x(r.mont || 0); } if (r.co != null) o.co += x(r.co);
       o.t1 += x(r.t1); o.l3m += x(r.l3m); if (r.ly != null) o.ly += x(r.ly);
     });
     if (!(S.ctx && S.ctx.hasLY)) o.ly = null; return o;
   }
   const gCells = (o) => gcell(E.growth(o.tot, o.t1)) + gcell(E.growth(o.tot, o.l3m)) + gcell(E.growth(o.tot, o.ly));
   function kpiHtml(o, label) {
-    return `<div class="kpi main"><div class="k-l">${label}</div><div class="k-v">${fn(o.tot)} <span style="font-size:13px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="k-s">Gồm CP + Ecom: ${fn(o.cp + o.ecom + o.co)}</div></div>
+    return `<div class="kpi main"><div class="k-l">${label}</div><div class="k-v">${fn(o.tot)} <span style="font-size:13px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="k-s">Gồm CP + Ecom + MONT: ${fn(o.cp + o.ecom + o.mont + o.co)}</div></div>
       <div class="kpi"><div class="k-l">So với Target M-1</div><div class="k-v">${fp(E.growth(o.tot, o.t1))}</div><div class="k-s">M-1: ${fn(o.t1)}</div></div>
       <div class="kpi"><div class="k-l">So với SO BQ 3 tháng</div><div class="k-v">${fp(E.growth(o.tot, o.l3m))}</div><div class="k-s">BQ L3M: ${fn(o.l3m)}</div></div>
       <div class="kpi"><div class="k-l">So với cùng kỳ (LY)</div><div class="k-v">${fp(E.growth(o.tot, o.ly))}</div><div class="k-s">LY: ${fn(o.ly)}</div></div>`;
@@ -212,14 +233,15 @@
   function renderCo() {
     const c = S.ctx;
     if (!c) { $('#coKpi').innerHTML = ''; $('#coDet').innerHTML = ''; $('#coAlert').hidden = true; $('#coLead').textContent = 'Nạp Target M-1 và Sale Out để hiện danh sách NPP × ShortCode cần nhập CP và Ecom.'; return; }
-    $('#coLead').textContent = 'Nhập số CP và Ecom theo NPP × ShortCode (Case). Tổng CP + Ecom được trừ khỏi Target Region trước khi chia Area, sau đó cộng lại cho đúng NPP.';
-    let cp = 0, ec = 0; Object.keys(S.co).forEach((k) => { const s = k.split('\t')[1]; cp += u(S.co[k].cp, s); ec += u(S.co[k].ecom, s); });
+    $('#coLead').textContent = 'Nhập CP và Ecom theo NPP × ShortCode (Case); MONT lấy từ file Forecast MONT (hl, tự đổi sang Case). Tổng CP + Ecom + MONT được trừ khỏi Target Region trước khi chia Area, sau đó cộng lại cho đúng NPP.';
+    let cp = 0, ec = 0, mt = 0; Object.keys(S.co).forEach((k) => { const s = k.split('\t')[1]; cp += u(S.co[k].cp || 0, s); ec += u(S.co[k].ecom || 0, s); }); Object.keys(S.mont).forEach((k) => (mt += u(S.mont[k], k.split('\t')[1])));
     const reg = regionSkus(); let rt = 0; Object.keys(reg).forEach((s) => (rt += u(reg[s], s)));
-    $('#coKpi').innerHTML = `<div class="kpi main"><div class="k-l">Tổng Company/Office</div><div class="k-v">${fn(cp + ec)}</div><div class="k-s">${rt ? fp((cp + ec) / rt).replace('+', '') + ' Target Region' : 'Chưa có Target Region'}</div></div>
+    $('#coKpi').innerHTML = `<div class="kpi main"><div class="k-l">Tổng CP + Ecom + MONT</div><div class="k-v">${fn(cp + ec + mt)}</div><div class="k-s">${rt ? fp((cp + ec + mt) / rt).replace('+', '') + ' Target Region' : 'Chưa có Target Region'}</div></div>
       <div class="kpi"><div class="k-l">CP</div><div class="k-v">${fn(cp)}</div><div class="k-s">Chương trình mua hàng CP</div></div>
-      <div class="kpi"><div class="k-l">Ecom</div><div class="k-v">${fn(ec)}</div><div class="k-s">Shopee, Lazada</div></div>`;
+      <div class="kpi"><div class="k-l">Ecom</div><div class="k-v">${fn(ec)}</div><div class="k-s">Shopee, Lazada</div></div>
+      <div class="kpi"><div class="k-l">MONT</div><div class="k-v">${fn(mt)}</div><div class="k-s">${S.raw.mont ? 'Từ file Forecast MONT' : 'Chưa nạp file MONT'}</div></div>`;
     const over = Object.entries(coBySku()).filter(([s, v]) => S.raw.region && v > Math.round(reg[s] || 0));
-    const al = $('#coAlert'); al.hidden = !over.length; if (over.length) { al.className = 'alert'; al.innerHTML = `<b>${over.length} SKU</b> có CP + Ecom lớn hơn Target Region: ${over.map(([s, v]) => `${esc(s)} (${nf0.format(v)} > ${nf0.format(reg[s] || 0)})`).join(', ')}. Phần chia cho Area của SKU này sẽ bằng 0.`; }
+    const al = $('#coAlert'); al.hidden = !over.length; if (over.length) { al.className = 'alert'; al.innerHTML = `<b>${over.length} SKU</b> có CP + Ecom + MONT lớn hơn Target Region: ${over.map(([s, v]) => `${esc(s)} (${nf0.format(v)} > ${nf0.format(reg[s] || 0)})`).join(', ')}. Phần chia cho Area của SKU này sẽ bằng 0.`; }
     fillSelect('#coFiltA', [...new Set(S.coRows.map((r) => r.area))]); fillSelect('#coFiltN', [...new Set(S.coRows.map((r) => r.npp))].sort(coll.compare));
     renderCoDetail();
   }
@@ -228,13 +250,13 @@
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l" title="${esc(c_name(r.npp))}">${esc(r.npp)}</td><td class="l"><b>${esc(r.sku)}</b></td><td class="ro">${fn(u(r.refCp, r.sku))}</td><td class="ro">${fn(u(r.refEcom, r.sku))}</td>
       <td class="adj"><input type="number" min="0" step="1" value="${v.cp || ''}" placeholder="0" data-k="${esc(k)}" data-f="cp" class="${v.cp ? 'chg' : ''}" ${dis}></td>
       <td class="adj"><input type="number" min="0" step="1" value="${v.ecom || ''}" placeholder="0" data-k="${esc(k)}" data-f="ecom" class="${v.ecom ? 'chg' : ''}" ${dis}></td>
-      <td class="fin" data-c="t">${fn(u(v.cp + v.ecom, r.sku))}</td></tr>`;
+      <td class="ro">${fn(u(v.mont, r.sku))}</td><td class="fin" data-c="t">${fn(u(v.cp + v.ecom + v.mont, r.sku))}</td></tr>`;
   }
   const c_name = (n) => (S.ctx && S.ctx.nppName[n]) || n;
   function renderCoDetail() {
     const fa = $('#coFiltA').value, fnp = $('#coFiltN').value, q = $('#coSku').value.trim().toUpperCase(), only = $('#coOnly').checked;
-    const rows = S.coRows.filter((r) => (!fa || r.area === fa) && (!fnp || r.npp === fnp) && (!q || r.sku.toUpperCase().includes(q)) && (!only || S.co[K(r.npp, r.sku)]));
-    $('#coDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>SO BQ 3 tháng – CP</th><th>SO BQ 3 tháng – Ecom</th><th>CP (Case)</th><th>Ecom (Case)</th><th>Tổng Company/Office</th></tr></thead><tbody>${rows.map(coRowHtml).join('') || '<tr><td colspan="8" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    const rows = S.coRows.filter((r) => (!fa || r.area === fa) && (!fnp || r.npp === fnp) && (!q || r.sku.toUpperCase().includes(q)) && (!only || coTot(K(r.npp, r.sku))));
+    $('#coDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>SO BQ 3 tháng – CP</th><th>SO BQ 3 tháng – Ecom</th><th>CP (Case)</th><th>Ecom (Case)</th><th>MONT (Case)</th><th>Tổng</th></tr></thead><tbody>${rows.map(coRowHtml).join('') || '<tr><td colspan="9" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
   }
 
   /* ---------- filters ---------- */
@@ -293,7 +315,7 @@
     const rS = S.areaRows.filter((r) => !F.aS || r.sku === F.aS);
     const totAll = agg(rS, AF); totAll.adjNet = rS.reduce((a, r) => a + aAdj(r), 0);
     totStrip($('#areaTot'), [...new Set(rS.map((r) => r.area))].map((a) => ({ name: a, o: agg(rS.filter((r) => r.area === a), AF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.aS ? ' · ' + esc(F.aS) : ''}`);
-    let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
+    let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom + MONT</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
     const line = (name, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(name)}</td>${hasIn ? `<td>${fn(o.input)}</td>` : ''}<td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td>${fn(o.co)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
     const per = areas.map((a) => ({ a, o: agg(rows.filter((r) => r.area === a), AF) }));
     per.forEach((x) => (h += line(x.a, x.o)));
@@ -319,12 +341,12 @@
   }
   function grpRow(label, rs, F2, cols) {
     const o = agg(rs, F2); const net = rs.reduce((a, r) => a + F2.adj(r), 0); const bad = Math.round(net) !== 0;
-    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
+    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td><td>${fn(o.mont)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderAreaDetail() {
     const rows = S.areaRows.filter(fArea); let body = '';
     skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2); });
-    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="13" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom + MONT</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="13" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#areaDet');
   }
 
@@ -348,8 +370,8 @@
     const rS = S.nppRows.filter((r) => (!F.nA || r.area === F.nA) && (!F.nS || r.sku === F.nS));
     const totAll = agg(rS, NF); totAll.adjNet = rS.reduce((a, r) => a + nAdj(r), 0);
     totStrip($('#nppTot'), [...new Set(rS.map((r) => r.npp))].map((n) => ({ name: n, o: agg(rS.filter((r) => r.npp === n), NF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.nA ? ' · ' + esc(F.nA) : ''}${F.nS ? ' · ' + esc(F.nS) : ''}`);
-    let h = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
-    const line = (a, n, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(a)}</td><td class="l">${esc(n)}</td><td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
+    let h = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th>MONT</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
+    const line = (a, n, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(a)}</td><td class="l">${esc(n)}</td><td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td><td>${fn(o.mont)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
     const per = [];
     areas.forEach((a) => {
       const ra = rows.filter((r) => r.area === a); const npps = [...new Set(ra.map((r) => r.npp))];
@@ -375,7 +397,7 @@
   function nppRowHtml(r) {
     const k = K(r.area, r.npp, r.sku); const o = { tot: u(nTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l" title="${esc(r.name)}">${esc(r.npp)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>
-      ${adjInput(k, nAdj(r), k in S.nppAdj, 'NPP')}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td>${fn(u(r.cp, r.sku))}</td><td>${fn(u(r.ecom, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
+      ${adjInput(k, nAdj(r), k in S.nppAdj, 'NPP')}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td>${fn(u(r.cp, r.sku))}</td><td>${fn(u(r.ecom, r.sku))}</td><td>${fn(u(r.mont || 0, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderNppDetail() {
@@ -385,7 +407,7 @@
       body += rs.map(nppRowHtml).join('');
       body += grpRow(`Tổng ${esc(a)} · ${esc(s)}`, rs, NF, 3);
     }));
-    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th>MONT</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="16" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#nppDet');
   }
 
@@ -444,20 +466,20 @@
   const n0 = (v) => ({ v: Math.round(v || 0), z: NUMF });
   const gv = (a, b) => { const v = E.growth(a, b); return v == null ? '' : Math.round(v * 10000) / 10000; };
   const fileName = (kind) => `Target_${S.ctx.M}_${kind}.xlsx`;
-  function cpEcomArea(area, sku) { let cp = 0, ec = 0; Object.keys(S.co).forEach((k) => { const [n, s] = k.split('\t'); if (s === sku && nppArea(n) === area) { cp += S.co[k].cp; ec += S.co[k].ecom; } }); return { cp, ec }; }
+  function cpEcomArea(area, sku) { let cp = 0, ec = 0, mt = 0; coAllKeys().forEach((k) => { const [n, s] = k.split('\t'); if (s === sku && nppArea(n) === area) { const v = coOf(n, s); cp += v.cp; ec += v.ecom; mt += v.mont; } }); return { mt, cp, ec }; }
 
   /* Xuất Area / Distributor: bảng tổng quan gọn, có dòng tổng theo Area hoặc NPP */
   function overviewSheet(level) {
     const isA = level === 'area'; const rows = isA ? S.areaRows : S.nppRows;
     const head = isA ? ['Area', 'ShortCode'] : ['Area', 'NPP', 'ShortCode'];
-    const out = [[...head, 'Target Split', 'Target Final', 'CP', 'Ecom', 'Adjust', 'vs M-1', 'vs L3M', 'vs LY']];
-    const line = (lab, o, bold) => out.push([...lab, n0(o.split), n0(o.fin), n0(o.cp), n0(o.ec), n0(o.adj),
+    const out = [[...head, 'Target Split', 'Target Final', 'CP', 'Ecom', 'MONT', 'Adjust', 'vs M-1', 'vs L3M', 'vs LY']];
+    const line = (lab, o, bold) => out.push([...lab, n0(o.split), n0(o.fin), n0(o.cp), n0(o.ec), n0(o.mt), n0(o.adj),
       { v: gv(o.tot, o.t1), z: PCTF }, { v: gv(o.tot, o.l3m), z: PCTF }, { v: S.ctx.hasLY ? gv(o.tot, o.ly) : '', z: PCTF }]);
-    const acc = () => ({ split: 0, fin: 0, cp: 0, ec: 0, adj: 0, tot: 0, t1: 0, l3m: 0, ly: 0 });
+    const acc = () => ({ split: 0, fin: 0, cp: 0, ec: 0, mt: 0, adj: 0, tot: 0, t1: 0, l3m: 0, ly: 0 });
     const add = (o, r) => {
-      const ce = isA ? cpEcomArea(r.area, r.sku) : { cp: r.cp, ec: r.ecom };
+      const ce = isA ? cpEcomArea(r.area, r.sku) : { cp: r.cp, ec: r.ecom, mt: r.mont || 0 };
       const adj = isA ? aAdj(r) : nAdj(r), fin = r.split + adj;
-      o.split += r.split; o.fin += fin; o.cp += ce.cp; o.ec += ce.ec; o.adj += adj; o.tot += fin + ce.cp + ce.ec; o.t1 += r.t1; o.l3m += r.l3m || 0; o.ly += r.ly || 0;
+      o.split += r.split; o.fin += fin; o.cp += ce.cp; o.ec += ce.ec; o.mt += ce.mt; o.adj += adj; o.tot += fin + ce.cp + ce.ec + ce.mt; o.t1 += r.t1; o.l3m += r.l3m || 0; o.ly += r.ly || 0;
       return o;
     };
     const grand = acc(); const groupKey = (r) => (isA ? r.area : K(r.area, r.npp));
@@ -467,7 +489,7 @@
       line(isA ? [rs[0].area, 'Tổng'] : [rs[0].area, rs[0].npp, 'Tổng'], sub);
     });
     line(isA ? ['Tổng Region', ''] : ['Tổng Region', '', ''], grand);
-    return sheetOf(out, isA ? [10, 11, 13, 13, 10, 10, 10, 9, 9, 9] : [10, 8, 11, 13, 13, 10, 10, 10, 9, 9, 9]);
+    return sheetOf(out, isA ? [10, 11, 13, 13, 10, 10, 10, 10, 9, 9, 9] : [10, 8, 11, 13, 13, 10, 10, 10, 10, 9, 9, 9]);
   }
   function exportLevel(level) {
     const wb = XLSX.utils.book_new();
@@ -482,7 +504,7 @@
     const pct = (num, den, v) => ({ f: `IF(${den}>0,${num}/${den}-1,"")`, z: PCTF, v: v === '' || v == null ? undefined : v });
     if (S.areaRows.length) {
       // A Area B SKU C Input D Split E Adjust F Final G CP+Ecom H Tổng I M-1 J L3M K LY L-N growth O HL/Case P-S HL T rule
-      const det = [['Area', 'ShortCode', 'Target input', 'Target Split', 'Adjust', 'Target Final', 'CP + Ecom', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target Area tổng (HL)', 'Target M-1 (HL)', 'SO BQ 3 tháng (HL)', 'SO LY (HL)', 'Nguyên tắc']];
+      const det = [['Area', 'ShortCode', 'Target input', 'Target Split', 'Adjust', 'Target Final', 'CP + Ecom + MONT', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target Area tổng (HL)', 'Target M-1 (HL)', 'SO BQ 3 tháng (HL)', 'SO LY (HL)', 'Nguyên tắc']];
       S.areaRows.forEach((r, i) => {
         const R = i + 2, fin = aFin(r), tot = aTot(r), f = hlF(r.sku);
         det.push([r.area, r.sku, r.input == null ? '' : n0(r.input), n0(r.split), n0(aAdj(r)), { v: fin, f: `D${R}+E${R}`, z: NUMF }, n0(r.co), { v: tot, f: `F${R}+G${R}`, z: NUMF },
@@ -491,7 +513,7 @@
       });
       const last = det.length;
       const areas = [...new Set(S.areaRows.map((r) => r.area))];
-      const sum = [['Area', 'Target Split', 'Adjust', 'Target Final', 'CP + Ecom', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)', 'Target M-1 (HL)']];
+      const sum = [['Area', 'Target Split', 'Adjust', 'Target Final', 'CP + Ecom + MONT', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)', 'Target M-1 (HL)']];
       const col = { B: 'D', C: 'E', D: 'F', E: 'G', F: 'H', G: 'I', H: 'J', I: 'K', M: 'P', N: 'Q' };
       areas.forEach((a, i) => {
         const R = i + 2; const row = [a];
@@ -513,36 +535,37 @@
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(up), 'Area_Upload');
     }
     if (S.nppRows.length) {
-      // A Area B NPP C Name D SKU E Split F Adjust G Final H CP I Ecom J Tổng K M-1 L L3M M LY N-P growth Q HL/Case R-U HL V rule
-      const det = [['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'Target Split', 'Adjust', 'Target Final', 'CP', 'Ecom', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target NPP tổng (HL)', 'Target M-1 (HL)', 'SO BQ 3 tháng (HL)', 'SO LY (HL)', 'Nguyên tắc']];
+      // A Area B NPP C Name D SKU E Split F Adjust G Final H CP I Ecom J MONT K Tổng L M-1 M L3M N LY O-Q growth R HL/Case S-V HL W rule
+      const det = [['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'Target Split', 'Adjust', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target NPP tổng (HL)', 'Target M-1 (HL)', 'SO BQ 3 tháng (HL)', 'SO LY (HL)', 'Nguyên tắc']];
       S.nppRows.forEach((r, i) => {
         const R = i + 2, fin = nFin(r), tot = nTot(r), f = hlF(r.sku);
-        det.push([r.area, r.npp, r.name, r.sku, n0(r.split), n0(nAdj(r)), { v: fin, f: `E${R}+F${R}`, z: NUMF }, n0(r.cp), n0(r.ecom), { v: tot, f: `G${R}+H${R}+I${R}`, z: NUMF },
-          n0(r.t1), { v: r.l3m || 0, z: NUMF }, r.ly == null ? '' : n0(r.ly), pct(`J${R}`, `K${R}`, gv(tot, r.t1)), pct(`J${R}`, `L${R}`, gv(tot, r.l3m)), pct(`J${R}`, `M${R}`, gv(tot, r.ly)),
-          { v: f, z: '0.0000' }, { v: tot * f, f: `J${R}*Q${R}`, z: HLF }, { v: r.t1 * f, f: `K${R}*Q${R}`, z: HLF }, { v: r.l3m * f, f: `L${R}*Q${R}`, z: HLF }, { v: (r.ly || 0) * f, f: `M${R}*Q${R}`, z: HLF }, r.rule]);
+        det.push([r.area, r.npp, r.name, r.sku, n0(r.split), n0(nAdj(r)), { v: fin, f: `E${R}+F${R}`, z: NUMF }, n0(r.cp), n0(r.ecom), n0(r.mont || 0), { v: tot, f: `G${R}+H${R}+I${R}+J${R}`, z: NUMF },
+          n0(r.t1), { v: r.l3m || 0, z: NUMF }, r.ly == null ? '' : n0(r.ly), pct(`K${R}`, `L${R}`, gv(tot, r.t1)), pct(`K${R}`, `M${R}`, gv(tot, r.l3m)), pct(`K${R}`, `N${R}`, gv(tot, r.ly)),
+          { v: f, z: '0.0000' }, { v: tot * f, f: `K${R}*R${R}`, z: HLF }, { v: r.t1 * f, f: `L${R}*R${R}`, z: HLF }, { v: r.l3m * f, f: `M${R}*R${R}`, z: HLF }, { v: (r.ly || 0) * f, f: `N${R}*R${R}`, z: HLF }, r.rule]);
       });
       const last = det.length;
       const keys = [...new Set(S.nppRows.map((r) => K(r.area, r.npp)))];
-      const sum = [['Area', 'NPP', 'Target Split', 'Adjust', 'Target Final', 'CP', 'Ecom', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target NPP tổng (HL)', 'Target M-1 (HL)']];
-      const col = { C: 'E', D: 'F', E: 'G', F: 'H', G: 'I', H: 'J', I: 'K', J: 'L', K: 'M', O: 'R', P: 'S' };
+      const sum = [['Area', 'NPP', 'Target Split', 'Adjust', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target NPP tổng (HL)', 'Target M-1 (HL)']];
+      const col = { C: 'E', D: 'F', E: 'G', F: 'H', G: 'I', H: 'J', I: 'K', J: 'L', K: 'M', L: 'N', P: 'S', Q: 'T' };
+      const NC = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
       keys.forEach((k, i) => {
         const R = i + 2; const [a, n] = k.split('\t'); const row = [a, n];
         const sf = (L, z) => ({ f: `SUMIFS(NPP_ChiTiet!$${col[L]}$2:$${col[L]}$${last},NPP_ChiTiet!$A$2:$A$${last},$A${R},NPP_ChiTiet!$B$2:$B$${last},$B${R})`, z });
-        ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'].forEach((L) => row.push(sf(L, NUMF)));
-        row.push(pct(`H${R}`, `I${R}`), pct(`H${R}`, `J${R}`), pct(`H${R}`, `K${R}`), sf('O', HLF), sf('P', HLF));
+        NC.forEach((L) => row.push(sf(L, NUMF)));
+        row.push(pct(`I${R}`, `J${R}`), pct(`I${R}`, `K${R}`), pct(`I${R}`, `L${R}`), sf('P', HLF), sf('Q', HLF));
         sum.push(row);
       });
       const T = keys.length + 2; const tr = ['Tổng Region', ''];
-      ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'].forEach((L) => tr.push({ f: `SUM(${L}2:${L}${T - 1})`, z: NUMF }));
-      tr.push(pct(`H${T}`, `I${T}`), pct(`H${T}`, `J${T}`), pct(`H${T}`, `K${T}`), { f: `SUM(O2:O${T - 1})`, z: HLF }, { f: `SUM(P2:P${T - 1})`, z: HLF });
+      NC.forEach((L) => tr.push({ f: `SUM(${L}2:${L}${T - 1})`, z: NUMF }));
+      tr.push(pct(`I${T}`, `J${T}`), pct(`I${T}`, `K${T}`), pct(`I${T}`, `L${T}`), { f: `SUM(P2:P${T - 1})`, z: HLF }, { f: `SUM(Q2:Q${T - 1})`, z: HLF });
       sum.push(tr);
-      XLSX.utils.book_append_sheet(wb, sheetOf(sum, [10, 8, 12, 10, 12, 9, 9, 14, 12, 13, 11, 9, 9, 9, 13, 13]), 'NPP_TongHop');
-      XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 8, 30, 11, 12, 10, 12, 9, 9, 14, 12, 13, 11, 9, 9, 9, 8, 13, 12, 13, 11, 26]), 'NPP_ChiTiet');
+      XLSX.utils.book_append_sheet(wb, sheetOf(sum, [10, 8, 12, 10, 12, 9, 9, 9, 14, 12, 13, 11, 9, 9, 9, 13, 13]), 'NPP_TongHop');
+      XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 8, 30, 11, 12, 10, 12, 9, 9, 9, 14, 12, 13, 11, 9, 9, 9, 8, 13, 12, 13, 11, 26]), 'NPP_ChiTiet');
     }
     if (!S.viewer && S.coRows.length) {
-      const coA = [['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'CP', 'Ecom', 'Tổng Company/Office', 'SO BQ 3 tháng – CP', 'SO BQ 3 tháng – Ecom']];
-      S.coRows.forEach((r, i) => { const v = coOf(r.npp, r.sku), R = i + 2; coA.push([r.area, r.npp, c_name(r.npp), r.sku, n0(v.cp), n0(v.ecom), { v: v.cp + v.ecom, f: `E${R}+F${R}`, z: NUMF }, n0(r.refCp), n0(r.refEcom)]); });
-      XLSX.utils.book_append_sheet(wb, sheetOf(coA, [10, 8, 30, 11, 10, 10, 14, 14, 14]), 'Company_Office');
+      const coA = [['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'CP', 'Ecom', 'MONT', 'Tổng CP + Ecom + MONT', 'SO BQ 3 tháng – CP', 'SO BQ 3 tháng – Ecom']];
+      S.coRows.forEach((r, i) => { const v = coOf(r.npp, r.sku), R = i + 2; coA.push([r.area, r.npp, c_name(r.npp), r.sku, n0(v.cp), n0(v.ecom), n0(v.mont), { v: v.cp + v.ecom + v.mont, f: `E${R}+F${R}+G${R}`, z: NUMF }, n0(r.refCp), n0(r.refEcom)]); });
+      XLSX.utils.book_append_sheet(wb, sheetOf(coA, [10, 8, 30, 11, 10, 10, 10, 16, 14, 14]), 'Company_Office');
     }
     const info = [['Target Setting Tool'], ['Tháng chia', fm(c.M)], ['M-1', fm(c.M1)], ['L3M', c.L3M.map(fm).join(', ')], ['LY', fm(c.LY)], ['Segment loại khỏi tỷ trọng', $('#optSegment').value], ['Outlet Ecom', $('#optKeep').value], ['Gộp NPP', $('#optMap').value], ['Nguồn Target Area cho NPP', S.viewer ? 'Bản phát hành trên máy chủ' : S.src === 'file' ? 'File: ' + (S.raw.areaName || '') + ' (trừ CP + Ecom)' : 'Thẻ Target Area (Target Final)'], [], ['Developed by Ta Thi Thu Minh']];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(info), 'Thong_tin');
@@ -577,12 +600,12 @@
   const dbPut = (rec) => tx('readwrite', (st) => st.put(rec));
   const dbDel = (m) => tx('readwrite', (st) => st.delete(m));
 
-  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, src: S.src }; }
+  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, montSku: $('#optMontSku').value, src: S.src }; }
   function record() {
     const R = S.raw;
     return { month: S.month, savedAt: Date.now(),
       files: { region: R.regionAoa ? { name: R.regionName, aoa: R.regionAoa } : null, m1: R.m1 ? { name: R.m1Name, data: R.m1 } : null,
-        so: R.so ? { name: R.soName, data: R.so } : null, area: R.areaAoa ? { name: R.areaName, aoa: R.areaAoa } : null, co: R.coName || null },
+        so: R.so ? { name: R.soName, data: R.so } : null, area: R.areaAoa ? { name: R.areaName, aoa: R.areaAoa } : null, mont: R.mont ? { name: R.montName, data: R.mont } : null, co: R.coName || null },
       co: S.co, areaAdj: S.areaAdj, nppAdj: S.nppAdj, settings: settings() };
   }
   let saveT = null;
@@ -590,7 +613,7 @@
     if (S.viewer || !S.month || S.loading) return;
     clearTimeout(saveT); $('#saveStatus').textContent = 'Đang lưu…';
     saveT = setTimeout(() => {
-      const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || Object.keys(S.co).length;
+      const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || S.raw.mont || Object.keys(S.co).length;
       if (!hasAny) { $('#saveStatus').textContent = `Tháng ${fm(S.month)} chưa có source`; return; }
       dbPut(record()).then(() => { $('#saveStatus').textContent = `Đã lưu source tháng ${fm(S.month)} lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`; renderSaved(); })
         .catch((e) => { $('#saveStatus').textContent = 'Không lưu được: ' + e.message; });
@@ -603,11 +626,12 @@
     if (f.m1) { S.raw.m1 = f.m1.data; S.raw.m1Name = f.m1.name; }
     if (f.so) { S.raw.so = f.so.data; S.raw.soName = f.so.name; }
     if (f.area) { S.raw.areaAoa = f.area.aoa; S.raw.areaName = f.area.name; }
+    if (f.mont) { S.raw.mont = f.mont.data; S.raw.montName = f.mont.name; }
     if (f.co) S.raw.coName = f.co;
     S.co = (rec && rec.co) || {}; S.areaAdj = (rec && rec.areaAdj) || {}; S.nppAdj = (rec && rec.nppAdj) || {};
     const st = rec && rec.settings;
     if (st) {
-      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map;
+      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku;
       S.src = st.src || 'tab'; $$('input[name=src]').forEach((r) => (r.checked = r.value === S.src));
     }
     labelM1(); labelSO();
@@ -707,7 +731,7 @@
     const skus = new Set(S.areaRows.map((r) => r.sku).concat(S.nppRows.map((r) => r.sku)));
     const hl = {}; skus.forEach((x) => (hl[x] = E.hlOf(c, x)));
     const names = {}; S.nppRows.forEach((r) => (names[r.npp] = r.name));
-    const co = Object.keys(S.co).map((k) => { const [n, sku] = k.split('\t'); return { area: nppArea(n), npp: n, sku, cp: S.co[k].cp, ecom: S.co[k].ecom }; });
+    const co = coAllKeys().map((k) => { const [n, sku] = k.split('\t'); const v = coOf(n, sku); return { area: nppArea(n), npp: n, sku, cp: v.cp, ecom: v.ecom, mont: v.mont }; });
     return {
       month: S.month, meta: { M: c.M, M1: c.M1, L3M: c.L3M, LY: c.LY, hasLY: c.hasLY }, hl, active: c.active, nppName: names,
       region: regionSkus(), areaInput: S.raw.region && S.raw.region.format === 'area',
@@ -745,7 +769,7 @@
     const sn = S.snap;
     if (!sn) { S.ctx = null; S.areaRows = []; S.nppRows = []; renderAll(); return; }
     S.ctx = Object.assign({}, sn.meta, { hl: sn.hl, active: sn.active, nppName: sn.nppName });
-    S.co = {}; (sn.co || []).forEach((x) => (S.co[K(x.npp, x.sku)] = { cp: x.cp, ecom: x.ecom }));
+    S.co = {}; S.mont = {}; (sn.co || []).forEach((x) => { if (x.cp || x.ecom) S.co[K(x.npp, x.sku)] = { cp: x.cp, ecom: x.ecom }; if (x.mont) S.mont[K(x.npp, x.sku)] = x.mont; });
     S.raw = { region: { format: sn.areaInput ? 'area' : 'region' } };
     $('#period').innerHTML = `Tháng chia <b>${fm(sn.meta.M)}</b> · M-1 ${fm(sn.meta.M1)} · L3M ${fm(sn.meta.L3M[0])}–${fm(sn.meta.L3M[sn.meta.L3M.length - 1])} · LY ${fm(sn.meta.LY)}`;
     computeArea(); computeNpp(); renderAll();
@@ -771,7 +795,7 @@
     location.reload();
   }
   function leaveServerView() {
-    S.viewer = false; S.adminServer = false; S.snap = null; S.raw = {}; S.co = {}; S.areaAdj = {}; S.nppAdj = {}; S.ctx = null;
+    S.viewer = false; S.adminServer = false; S.snap = null; S.raw = {}; S.co = {}; S.mont = {}; S.areaAdj = {}; S.nppAdj = {}; S.ctx = null;
     $('#vMonthWrap').hidden = true;
   }
   async function pullAdjust() {
@@ -811,9 +835,9 @@
   }
 
   /* ---------- wiring ---------- */
-  bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fCO', 'co', 'sCO');
+  bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO');
   $('#optRegionKind').addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); });
-  ['#optSegment', '#optKeep', '#optMap'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); }));
+  ['#optSegment', '#optKeep', '#optMap', '#optMontSku'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); }));
   $('#optAreaKind').addEventListener('change', () => { S.nppAdj = {}; recompute(); scheduleSave(); });
   $$('.tab').forEach((b) => b.addEventListener('click', () => { $$('.tab').forEach((x) => x.classList.toggle('on', x === b)); $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab)); ['#areaSum', '#areaDet', '#nppSum', '#nppDet'].forEach(freeze); }));
   $$('#unit button').forEach((b) => b.addEventListener('click', () => { $$('#unit button').forEach((x) => x.classList.toggle('on', x === b)); S.unit = b.dataset.u; renderAll(); }));
@@ -843,7 +867,7 @@
     if (S.adminServer) { leaveServerView(); S.month = null; }
     if (m === S.month) return;
     clearTimeout(saveT);
-    const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || Object.keys(S.co).length;
+    const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || S.raw.mont || Object.keys(S.co).length;
     const prev = S.month && !S.loading && hasAny ? dbPut(record()).catch(() => null) : Promise.resolve();
     prev.then(() => setMonth(m, true)).then(renderSaved);
   });

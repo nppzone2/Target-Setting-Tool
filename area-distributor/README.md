@@ -12,6 +12,7 @@ Link: https://nppzone2.github.io/Target-Setting-Tool/area-distributor/
 | Target M-1 theo Distributor | TargetDistributor | `Area`, `Distributor_Name`, `ShortCode`, `calendar_month`, `Target (Case)`, `Target (Htls)` |
 | Sale Out by Segment | DIP Power BI | `Area_Name`, `Seller_Name`, `Outlet_Name`, `Outlet_Segment`, `OrderMonth`, `ShortCode`, `Quantity` |
 | CP / Ecom (tuỳ chọn) | Tự nhập hoặc template của tool | `NPP` (hoặc `Distributor_Name`), `ShortCode`, `CP`, `Ecom` |
+| MONT (tuỳ chọn) | Forecast target outlet MONT | Sheet theo outlet: `Code`, `Mã NPP (Final Supplier…)`, các cột SKU (hl), `Tổng (hl)` |
 | Target Area (tuỳ chọn) | TargetArea Upload | `Item_Code` × `<Area>\nFinal_Target` – nạp ở thẻ Raw Data, nguồn thay thế cho thẻ Target Distributor |
 
 ## Tháng chia và lưu source theo tháng
@@ -22,9 +23,9 @@ Link: https://nppzone2.github.io/Target-Setting-Tool/area-distributor/
 ## Luồng chia
 
 ```
-Target Region − (CP + Ecom)            → phần chia cho Area
-Area:  Split + Adjust (+/-) = Target Final;   Target Area tổng = Final + CP + Ecom của NPP trong Area
-NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + Ecom của NPP
+Target Region − (CP + Ecom + MONT)     → phần chia cho Area
+Area:  Split + Adjust (+/-) = Target Final;   Target Area tổng = Final + CP + Ecom + MONT của NPP trong Area
+NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + Ecom + MONT của NPP
 ```
 
 **1. Raw Data**: chọn tháng, nạp file và nhập CP và Ecom theo NPP × ShortCode (Case), hoặc nạp file, hoặc điền nhanh theo Sale Out BQ 3 tháng (CP = outlet segment Company/Office, Ecom = outlet có tên chứa Shopee/Lazada).
@@ -34,6 +35,8 @@ NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + 
 - Area có Target input = 0 cho SKU đó không nhận phân bổ.
 - Không có Sale Out L3M: chia theo tỷ trọng Target M-1; không có tiếp thì theo số Target input.
 - Cột Adjust là số cộng/trừ; tổng Adjust từng SKU = 0 thì tổng Target Area khớp Target Region.
+
+**MONT**: nạp file Forecast MONT (hl theo outlet). Tool cộng theo NPP × SKU, đổi sang Case bằng HL/Case của file Target M-1, gộp NPP theo thiết lập (P468>P449) và đổi mã SKU (mặc định TSD20>TSD). Sale Out của các outlet MONT được loại khỏi tỷ trọng chia Area/NPP để không tính trùng.
 
 **3. Target Distributor** – nguồn Target Area:
 1. Cột Target Final ở thẻ Target Area.

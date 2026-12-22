@@ -107,40 +107,73 @@
     const cA = col(h, 'Area_Name'), cS = col(h, 'Seller_Name'), cN = col(h, 'Outlet_Name'), cG = col(h, 'Outlet_Segment'),
       cM = col(h, 'OrderMonth', 'Order_Month', 'Calendar_Month'), cK = col(h, 'ShortCode'), cQ = col(h, 'Quantity');
     if (cM < 0) throw new Error('File Sale Out thiếu cột OrderMonth.');
-    const acc = new Map(); const names = {}; const months = new Set();
+    const cO = col(h, 'Outlet_ID', 'Outlet_Code', 'Outlet ID');
+    // lưu dạng cột (typed array) để giữ được mã outlet mà vẫn gọn
+    const dict = { a: [], n: [], k: [], s: [], nm: [], o: [] }; const idx = { a: new Map(), n: new Map(), k: new Map(), s: new Map(), nm: new Map(), o: new Map() };
+    const id = (d, v) => { let i = idx[d].get(v); if (i == null) { i = dict[d].length; dict[d].push(v); idx[d].set(v, i); } return i; };
+    const cap = aoa.length; const A = new Int32Array(cap), N = new Int32Array(cap), Kk = new Int32Array(cap), Mo = new Int32Array(cap), Sg = new Int32Array(cap), Nm = new Int32Array(cap), O = new Int32Array(cap), Q = new Float64Array(cap);
+    let len = 0; const names = {}; const months = new Set();
     for (let i = h.row + 1; i < aoa.length; i++) {
       const r = aoa[i]; if (!r) continue; const q = num(r[cQ]); if (!q) continue;
       const m = Math.round(num(r[cM])); if (!m) continue; months.add(m);
       const npp = nppCode(r[cS]); if (!names[npp]) names[npp] = String(r[cS] || '').trim();
       const seg = cG >= 0 ? String(r[cG] || '') : '';
-      // giữ tên outlet chỉ với segment Company/Office (để nhận diện Ecom), các dòng khác gộp lại cho gọn
-      const on = /company|office/i.test(seg) && cN >= 0 ? String(r[cN] || '') : '';
-      const key = [String(r[cA] || '').trim(), npp, String(r[cK] || '').trim(), m, seg, on].join('\u0001');
-      acc.set(key, (acc.get(key) || 0) + q);
+      A[len] = id('a', String(r[cA] || '').trim()); N[len] = id('n', npp); Kk[len] = id('k', String(r[cK] || '').trim()); Mo[len] = m;
+      Sg[len] = id('s', seg); Nm[len] = id('nm', /company|office/i.test(seg) && cN >= 0 ? String(r[cN] || '') : '');
+      O[len] = id('o', cO >= 0 ? String(r[cO] == null ? '' : r[cO]).trim() : ''); Q[len] = q; len++;
     }
-    const out = [];
-    acc.forEach((q, key) => { const p = key.split('\u0001'); out.push([p[0], p[1], p[2], +p[3], q, p[4], p[5]]); });
-    return { rows: out, names, months: [...months].sort((a, b) => a - b) };
+    return { v: 2, dict, A: A.slice(0, len), N: N.slice(0, len), K: Kk.slice(0, len), M: Mo.slice(0, len), S: Sg.slice(0, len), NM: Nm.slice(0, len), O: O.slice(0, len), Q: Q.slice(0, len), len, names, months: [...months].sort((x, y) => x - y) };
   }
 
   /* opts: {segment:'Company / Office', ecomKeywords:['shopee','lazada'], mapping:{P468:'P449'}, months:[...]}
    * all  = toàn bộ Sale Out
    * base = Sale Out trừ toàn bộ segment Company/Office (dùng tính tỷ trọng chia)
    * cp   = Company/Office không phải Ecom; ecom = Company/Office có tên chứa từ khoá Ecom (tham khảo khi nhập) */
+  /* all = toàn bộ Sale Out; base = trừ segment Company/Office và outlet MONT (dùng tính tỷ trọng chia)
+   * cp / ecom = Company/Office (tham khảo khi nhập); mont = outlet MONT */
   function aggregateSO(so, opts) {
     const seg = norm(opts.segment || '').replace(/\s/g, ''); const kws = (opts.ecomKeywords || []).map(norm).filter(Boolean);
-    const want = new Set(opts.months); const map = opts.mapping || {};
-    const all = {}, base = {}, cp = {}, ecom = {};
-    for (const r of so.rows) {
-      if (!want.has(r[3])) continue;
-      const npp = map[r[1]] || r[1]; const key = K(r[0], npp, r[2], r[3]);
-      all[key] = (all[key] || 0) + r[4];
-      const isCO = seg && norm(r[5]).replace(/\s/g, '') === seg;
-      if (!isCO) base[key] = (base[key] || 0) + r[4];
-      else if (kws.some((k) => norm(r[6]).includes(k))) ecom[key] = (ecom[key] || 0) + r[4];
-      else cp[key] = (cp[key] || 0) + r[4];
+    const want = new Set(opts.months); const map = opts.mapping || {}; const mont = opts.montOutlets || null;
+    const all = {}, base = {}, cp = {}, ecom = {}, mo = {};
+    const put = (o, k, q) => (o[k] = (o[k] || 0) + q);
+    const one = (area, npp0, sku, m, q, sg, nm, oid) => {
+      const npp = map[npp0] || npp0; const key = K(area, npp, sku, m);
+      put(all, key, q);
+      if (mont && oid && mont.has(oid)) { put(mo, key, q); return; }
+      const isCO = seg && norm(sg).replace(/\s/g, '') === seg;
+      if (!isCO) put(base, key, q);
+      else if (kws.some((k) => norm(nm).includes(k))) put(ecom, key, q);
+      else put(cp, key, q);
+    };
+    if (so.v === 2) {
+      const d = so.dict; const segN = d.s.map((x) => x); const nmN = d.nm;
+      for (let i = 0; i < so.len; i++) { const m = so.M[i]; if (!want.has(m)) continue; one(d.a[so.A[i]], d.n[so.N[i]], d.k[so.K[i]], m, so.Q[i], segN[so.S[i]], nmN[so.NM[i]], d.o[so.O[i]]); }
+    } else {
+      for (const r of so.rows) { if (want.has(r[3])) one(r[0], r[1], r[2], r[3], r[4], r[5], r[6], ''); }
     }
-    return { all, base, cp, ecom };
+    return { all, base, cp, ecom, mont: mo };
+  }
+
+  /* File MONT: sheet outlet có cột Code (outlet), "Mã NPP ...", các cột SKU (hl) và "Tổng (hl)" */
+  function parseMONT(aoa) {
+    for (let i = 0; i < Math.min(aoa.length, 40); i++) {
+      const row = (aoa[i] || []).map((x) => String(x == null ? '' : x).trim());
+      const jT = row.findIndex((x) => /^tổng\s*\(hl\)$/i.test(x)); const jN = row.findIndex((x) => /^mã npp/i.test(x));
+      if (jT < 0 || jN < 0) continue;
+      const jC = row.findIndex((x) => /^(code|outlet[_ ]?(id|code))$/i.test(x));
+      const meta = ['code', 'outlet name', 'channelname (segment)', 'tier', 'distributor name', 'distributor id', 'subd name', 'subd id'];
+      let j0 = 0; row.forEach((x, j) => { if (j < jT && meta.includes(norm(x))) j0 = j + 1; });
+      const skuCols = []; for (let j = j0; j < jT; j++) if (row[j]) skuCols.push({ j, sku: row[j] });
+      if (jC < 0 || skuCols.length < 2) continue; // bỏ qua sheet tổng hợp, tìm sheet theo outlet
+      const byNppSku = {}; const outlets = []; const npps = new Set();
+      for (let r = i + 1; r < aoa.length; r++) {
+        const rr = aoa[r]; if (!rr) continue; const npp = nppCode(rr[jN]); if (!npp) continue;
+        npps.add(npp); if (jC >= 0 && rr[jC] != null && rr[jC] !== '') outlets.push(String(rr[jC]).trim());
+        skuCols.forEach((c) => { const v = num(rr[c.j]); if (v) byNppSku[K(npp, c.sku)] = (byNppSku[K(npp, c.sku)] || 0) + v; });
+      }
+      return { byNppSku, outlets, skus: skuCols.map((c) => c.sku), npps: [...npps] };
+    }
+    throw new Error('File MONT cần sheet theo outlet có cột "Mã NPP", các cột SKU (hl) và cột "Tổng (hl)".');
   }
 
   /* Largest-remainder integer split of total R by weights w (array). */
@@ -183,7 +216,7 @@
   }
   function attachSellers(ctx) {
     const sel = {};
-    for (const src of [ctx.agg.all, ctx.agg.base, ctx.agg.cp, ctx.agg.ecom]) for (const k of Object.keys(src)) { const [a, n] = k.split('\t'); (sel[a] = sel[a] || new Set()).add(n); }
+    for (const src of [ctx.agg.all, ctx.agg.base, ctx.agg.cp, ctx.agg.ecom, ctx.agg.mont]) for (const k of Object.keys(src)) { const [a, n] = k.split('\t'); (sel[a] = sel[a] || new Set()).add(n); }
     ctx._sellers = (a) => sel[a] || new Set();
     ctx._skuSet = new Set(); for (const k of Object.keys(ctx.agg.all)) ctx._skuSet.add(k.split('\t')[2]);
     return ctx;
@@ -294,5 +327,5 @@
   }
   const growth = (a, b) => (b != null && b > 0 ? a / b - 1 : null);
 
-  root.Engine = { parseM1, parseAreaTarget, compactSO, aggregateSO, buildContext, attachSellers, splitArea, splitNpp, nppPlan, applyPlan, areaSkuSet, metrics, coRef, parseCO, growth, hlOf, lrSplit, nppCode, nextMonth, prevMonth, K };
+  root.Engine = { parseM1, parseAreaTarget, compactSO, aggregateSO, buildContext, attachSellers, splitArea, splitNpp, nppPlan, applyPlan, areaSkuSet, metrics, coRef, parseCO, parseMONT, growth, hlOf, lrSplit, nppCode, nextMonth, prevMonth, K };
 })(typeof window !== 'undefined' ? window : globalThis);
