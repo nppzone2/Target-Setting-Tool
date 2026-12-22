@@ -5,7 +5,7 @@
   'use strict';
   const E = window.Engine, $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
   const K = E.K;
-  const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
   const S = { mont: {}, raw: {}, unit: 'case', src: 'tab', ctx: null, areaRows: [], nppRows: [], coRows: [], co: {}, areaAdj: {}, nppAdj: {}, user: null, token: null, viewer: false, snap: null, vMonth: null, dirty: new Set(), meta: {} };
 
   /* ---------- formatting ---------- */
@@ -84,7 +84,7 @@
   function opts() {
     const map = {};
     $('#optMap').value.split(/[,;\n]/).forEach((p) => { const m = p.split('>').map((x) => x.trim()); if (m[0] && m[1]) map[m[0]] = m[1]; });
-    return { segment: $('#optSegment').value, ecomKeywords: $('#optKeep').value.split(','), mapping: map, M: S.month || null, montOutlets: S.raw.mont ? new Set(S.raw.mont.outlets) : null };
+    return { segment: $('#optSegment').value, ecomKeywords: $('#optKeep').value.split(','), mapping: map, M: S.month || null, montOutlets: S.raw.mont ? new Set(S.raw.mont.outlets) : null, excludeMontBase: $('#optMontBase').checked };
   }
 
   /* ---------- Company/Office helpers ---------- */
@@ -127,21 +127,38 @@
   }
   // MONT: hl theo NPP × SKU -> Case (chia HL/Case), áp dụng gộp NPP và đổi mã SKU
   function buildMont() {
-    S.mont = {}; const m = S.raw.mont; const c = S.ctx; const unk = new Set();
+    S.mont = {}; S.montNotes = []; const m = S.raw.mont; const c = S.ctx; const unk = new Set();
     if (!m || !c) { labelMont(); return; }
     const map = opts().mapping; const smap = {};
     $('#optMontSku').value.split(/[,;\n]/).forEach((p) => { const x = p.split('>').map((y) => y.trim()); if (x[0] && x[1]) smap[x[0]] = x[1]; });
+    const reg = regionSkus();
+    // SB (Strongbow gộp) -> tách theo tỷ trọng Target Region của các SKU Strongbow (mã bắt đầu bằng S)
+    const sbSkus = Object.keys(reg).filter((x) => /^S/.test(x) && x !== 'SB' && reg[x] > 0);
+    const sbW = sbSkus.map((x) => reg[x] * E.hlOf(c, x)); const sbT = sbW.reduce((a, b) => a + b, 0);
+    const hlBy = {}; // npp\tsku -> hl
     Object.keys(m.byNppSku).forEach((k) => {
-      let [n, sku] = k.split('\t'); n = map[n] || n; sku = smap[sku] || sku;
-      if (c.hl[sku] == null) unk.add(sku);
-      const v = Math.round(m.byNppSku[k] / E.hlOf(c, sku)); if (v) S.mont[K(n, sku)] = (S.mont[K(n, sku)] || 0) + v;
+      let [n, sku] = k.split('\t'); n = map[n] || n; sku = smap[sku] || sku; const v = m.byNppSku[k];
+      if (sku === 'SB' && !reg.SB && sbT > 0) { sbSkus.forEach((x, i) => { hlBy[K(n, x)] = (hlBy[K(n, x)] || 0) + (v * sbW[i]) / sbT; }); return; }
+      hlBy[K(n, sku)] = (hlBy[K(n, sku)] || 0) + v;
+    });
+    if (sbT > 0 && Object.keys(m.byNppSku).some((k) => k.endsWith('\tSB'))) S.montNotes.push('SB tách theo tỷ trọng ' + sbSkus.join('/'));
+    Object.keys(hlBy).forEach((k) => { const sku = k.split('\t')[1]; if (!c.hl[sku] && !(sku in { HA12: 1 })) unk.add(sku); const v = Math.round(hlBy[k] / E.hlOf(c, sku)); if (v) S.mont[k] = v; });
+    // MONT > Target Region của SKU: quy về đúng số Region
+    const bySku = {}; Object.keys(S.mont).forEach((k) => { const sku = k.split('\t')[1]; (bySku[sku] = bySku[sku] || []).push(k); });
+    Object.keys(bySku).forEach((sku) => {
+      const keys = bySku[sku]; const tot = keys.reduce((a, k) => a + S.mont[k], 0); const R = Math.round(reg[sku] || 0);
+      if (S.raw.region && tot > R) {
+        const sp = R > 0 ? E.lrSplit(R, keys.map((k) => S.mont[k])) : keys.map(() => 0);
+        keys.forEach((k, i) => { if (sp[i]) S.mont[k] = sp[i]; else delete S.mont[k]; });
+        S.montNotes.push(`${sku} ${nf0.format(tot)} → ${nf0.format(R)}`);
+      }
     });
     S.montUnknown = [...unk]; labelMont();
   }
   function labelMont() {
     const m = S.raw.mont; if (!m) { status('sMont', '', 'Chưa chọn file'); return; }
     let hl = 0; Object.values(m.byNppSku).forEach((v) => (hl += v)); let cs = 0; Object.values(S.mont).forEach((v) => (cs += v));
-    status('sMont', 'ok', `${S.raw.montName || 'MONT'} · ${m.outlets.length} outlet · ${nf1.format(hl)} hl${S.ctx ? ' ≈ ' + nf0.format(cs) + ' case' : ''}${S.montUnknown && S.montUnknown.length ? ' · SKU chưa có HL/Case: ' + S.montUnknown.join(', ') : ''}`);
+    status('sMont', 'ok', `${S.raw.montName || 'MONT'} · ${m.outlets.length} outlet · ${nf1.format(hl)} hl${S.ctx ? ' ≈ ' + nf0.format(cs) + ' case' : ''}${S.montNotes && S.montNotes.length ? ' · Quy đổi: ' + S.montNotes.join('; ') : ''}${S.montUnknown && S.montUnknown.length ? ' · SKU chưa có HL/Case: ' + S.montUnknown.join(', ') : ''}`);
   }
   function buildCoRows() {
     S.coRows = []; const c = S.ctx; if (!c) return;
@@ -155,13 +172,17 @@
     const w = reg; S.coRows.sort((x, y) => coll.compare(x.area, y.area) || coll.compare(x.npp, y.npp) || (w[y.sku] || 0) - (w[x.sku] || 0) || coll.compare(x.sku, y.sku));
   }
   function computeArea() {
-    if (S.viewer) { S.areaRows = S.snap ? S.snap.areaRows.map((r) => Object.assign({}, r)) : []; sortRows(S.areaRows); return; }
+    if (S.viewer) { S.areaRows = S.snap ? S.snap.areaRows.map((r) => Object.assign({}, r)) : []; splitCoArea(); sortRows(S.areaRows); return; }
     const c = S.ctx; S.areaRows = c && S.raw.region ? E.splitArea(c, S.raw.region, coBySku()) : [];
     const coA = coByAreaSku();
     const have = new Set(S.areaRows.map((r) => K(r.area, r.sku)));
     Object.keys(coA).forEach((k) => { if (!have.has(k) && S.areaRows.length) { const [a, s] = k.split('\t'); S.areaRows.push({ area: a, sku: s, input: null, split: 0, t1: 0, rule: 'Chỉ có CP/Ecom' }); } });
-    S.areaRows.forEach((r) => { Object.assign(r, E.metrics(c, r.area, null, r.sku)); r.co = coA[K(r.area, r.sku)] || 0; });
-    sortRows(S.areaRows);
+    S.areaRows.forEach((r) => { Object.assign(r, E.metrics(c, r.area, null, r.sku)); });
+    splitCoArea(); sortRows(S.areaRows);
+  }
+  function splitCoArea() {
+    const acc = {}; coAllKeys().forEach((k) => { const [n, s] = k.split('\t'); const a = nppArea(n); if (!a) return; const v = coOf(n, s); const o = acc[K(a, s)] || (acc[K(a, s)] = { cp: 0, ecom: 0, mont: 0 }); o.cp += v.cp; o.ecom += v.ecom; o.mont += v.mont; });
+    S.areaRows.forEach((r) => { const o = acc[K(r.area, r.sku)] || { cp: 0, ecom: 0, mont: 0 }; r.cp = o.cp; r.ecom = o.ecom; r.mont = o.mont; r.co = o.cp + o.ecom + o.mont; });
   }
   const aAdj = (r) => S.areaAdj[K(r.area, r.sku)] || 0;
   const aFin = (r) => r.split + aAdj(r);
@@ -178,7 +199,7 @@
       return t;
     }
     if (!S.areaRows.length) return null;
-    const t = {}; S.areaRows.forEach((r) => { t[K(r.area, r.sku)] = Math.max(0, aFin(r)); }); return t;
+    const t = {}; S.areaRows.forEach((r) => { t[K(r.area, r.sku)] = aFin(r); }); return t;
   }
   function computeNpp() {
     if (S.viewer) {
@@ -204,14 +225,14 @@
       const x = (v) => u(v, r.sku);
       if (r.input != null) { o.input += x(r.input); o.hasInput = true; }
       o.split += x(r.split); o.adj += x(f.adj(r)); o.fin += x(f.fin(r)); o.tot += x(f.tot(r));
-      if (r.cp != null) { o.cp += x(r.cp); o.ecom += x(r.ecom); o.mont += x(r.mont || 0); } if (r.co != null) o.co += x(r.co);
+      if (r.cp != null) { o.cp += x(r.cp); o.ecom += x(r.ecom); o.mont += x(r.mont || 0); o.co += x(r.cp + r.ecom + (r.mont || 0)); }
       o.t1 += x(r.t1); o.l3m += x(r.l3m); if (r.ly != null) o.ly += x(r.ly);
     });
     if (!(S.ctx && S.ctx.hasLY)) o.ly = null; return o;
   }
   const gCells = (o) => gcell(E.growth(o.tot, o.t1)) + gcell(E.growth(o.tot, o.l3m)) + gcell(E.growth(o.tot, o.ly));
   function kpiHtml(o, label) {
-    return `<div class="kpi main"><div class="k-l">${label}</div><div class="k-v">${fn(o.tot)} <span style="font-size:13px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="k-s">Gồm CP + Ecom + MONT: ${fn(o.cp + o.ecom + o.mont + o.co)}</div></div>
+    return `<div class="kpi main"><div class="k-l">${label}</div><div class="k-v">${fn(o.tot)} <span style="font-size:13px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="k-s">Gồm CP + Ecom + MONT: ${fn(o.co)}</div></div>
       <div class="kpi"><div class="k-l">So với Target M-1</div><div class="k-v">${fp(E.growth(o.tot, o.t1))}</div><div class="k-s">M-1: ${fn(o.t1)}</div></div>
       <div class="kpi"><div class="k-l">So với SO BQ 3 tháng</div><div class="k-v">${fp(E.growth(o.tot, o.l3m))}</div><div class="k-s">BQ L3M: ${fn(o.l3m)}</div></div>
       <div class="kpi"><div class="k-l">So với cùng kỳ (LY)</div><div class="k-v">${fp(E.growth(o.tot, o.ly))}</div><div class="k-s">LY: ${fn(o.ly)}</div></div>`;
@@ -315,8 +336,8 @@
     const rS = S.areaRows.filter((r) => !F.aS || r.sku === F.aS);
     const totAll = agg(rS, AF); totAll.adjNet = rS.reduce((a, r) => a + aAdj(r), 0);
     totStrip($('#areaTot'), [...new Set(rS.map((r) => r.area))].map((a) => ({ name: a, o: agg(rS.filter((r) => r.area === a), AF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.aS ? ' · ' + esc(F.aS) : ''}`);
-    let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom + MONT</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
-    const line = (name, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(name)}</td>${hasIn ? `<td>${fn(o.input)}</td>` : ''}<td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td>${fn(o.co)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
+    let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th>MONT</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
+    const line = (name, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(name)}</td>${hasIn ? `<td>${fn(o.input)}</td>` : ''}<td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td><td>${fn(o.mont)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
     const per = areas.map((a) => ({ a, o: agg(rows.filter((r) => r.area === a), AF) }));
     per.forEach((x) => (h += line(x.a, x.o)));
     const tot = agg(rows, AF); h += line(F.aA || F.aS ? 'Tổng (theo lọc)' : 'Tổng Region', tot, 'tot');
@@ -336,17 +357,17 @@
   function areaRowHtml(r) {
     const k = K(r.area, r.sku); const o = { tot: u(aTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>
-      ${adjInput(k, aAdj(r), k in S.areaAdj, 'AREA')}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td>${fn(u(r.co, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
+      ${adjInput(k, aAdj(r), k in S.areaAdj, 'AREA')}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td>${fn(u(r.cp, r.sku))}</td><td>${fn(u(r.ecom, r.sku))}</td><td>${fn(u(r.mont, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function grpRow(label, rs, F2, cols) {
     const o = agg(rs, F2); const net = rs.reduce((a, r) => a + F2.adj(r), 0); const bad = Math.round(net) !== 0;
-    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td><td>${fn(o.mont)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
+    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td><td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td><td>${fn(o.mont)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderAreaDetail() {
     const rows = S.areaRows.filter(fArea); let body = '';
     skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2); });
-    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom + MONT</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="13" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th>MONT</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#areaDet');
   }
 
@@ -446,128 +467,154 @@
   function restore(tbl, sc, k) { $(tbl).parentElement.scrollTop = sc; if (k) { const el = document.querySelector(`${tbl} input[data-k="${CSS.escape(k)}"]`); if (el) el.focus(); } }
 
   /* ---------- export ---------- */
-  /* ---------- xuất Excel: 3 lựa chọn ---------- */
-  const NUMF = '#,##0;-#,##0;-', HLF = '#,##0.0;-#,##0.0;-', PCTF = '+0.0%;-0.0%;-';
-  // dựng sheet từ mảng 2 chiều; ô có thể là giá trị hoặc {v, f, z}
-  function sheetOf(rows, widths) {
+  /* ---------- xuất Excel: Tổng quan + Chi tiết, có công thức, định dạng như web ---------- */
+  const NUMF = '#,##0;-#,##0;"–"', HLF = '#,##0.0;-#,##0.0;"–"', PCTF = '[Color10]+0.0%;[Red]-0.0%;"–"', ADJF = '[Color10]+#,##0;[Red]-#,##0;"–"';
+  const BD = { style: 'thin', color: { rgb: 'E1E6DC' } }; const BORDER = { top: BD, bottom: BD, left: BD, right: BD };
+  const XS = {
+    head: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Arial', sz: 10 }, fill: { fgColor: { rgb: '194818' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
+    headKey: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Arial', sz: 10 }, fill: { fgColor: { rgb: '005B24' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
+    cell: { font: { name: 'Arial', sz: 10 }, border: BORDER },
+    text: { font: { name: 'Arial', sz: 10 }, border: BORDER, alignment: { horizontal: 'left' } },
+    bold: { font: { name: 'Arial', sz: 10, bold: true }, border: BORDER },
+    adj: { font: { name: 'Arial', sz: 10, color: { rgb: '0000FF' } }, fill: { fgColor: { rgb: 'FFF8E1' } }, border: BORDER },
+    fin: { font: { name: 'Arial', sz: 10, bold: true, color: { rgb: '194818' } }, border: BORDER },
+    sub: { font: { name: 'Arial', sz: 10, bold: true }, fill: { fgColor: { rgb: 'F3F6F0' } }, border: BORDER },
+    tot: { font: { name: 'Arial', sz: 10, bold: true, color: { rgb: '194818' } }, fill: { fgColor: { rgb: 'EEF6E6' } }, border: BORDER },
+    title: { font: { name: 'Arial', sz: 13, bold: true, color: { rgb: '005B24' } } },
+    note: { font: { name: 'Arial', sz: 9, italic: true, color: { rgb: '5F6B5F' } } },
+  };
+  /* dựng sheet: rows là mảng hàng, mỗi ô là giá trị hoặc {v, f, z, s}; opts.head = số dòng tiêu đề trên cùng */
+  function sheetOf(rows, widths, startRow) {
     const ws = {}; let maxC = 0;
     rows.forEach((row, r) => row.forEach((x, c) => {
       if (x == null || x === '') return; maxC = Math.max(maxC, c);
       const cell = typeof x === 'object' ? Object.assign({}, x) : { v: x };
-      if (cell.v == null) cell.v = cell.f ? 0 : ''; cell.t = typeof cell.v === 'number' ? 'n' : 's';
-      if (cell.f && typeof cell.v !== 'number') { cell.t = 'n'; cell.v = 0; }
+      if (cell.v == null || cell.v === '') cell.v = cell.f ? 0 : '';
+      cell.t = typeof cell.v === 'number' ? 'n' : 's';
       ws[XLSX.utils.encode_cell({ r, c })] = cell;
     }));
     ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(rows.length - 1, 0), c: maxC } });
     if (widths) ws['!cols'] = widths.map((w) => ({ wch: w }));
-    ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: 0, c: maxC } }) };
+    const h = startRow || 0; ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: h, c: 0 }, e: { r: rows.length - 1, c: maxC } }) };
+    ws['!rows'] = []; ws['!rows'][h] = { hpt: 30 };
     return ws;
   }
-  const n0 = (v) => ({ v: Math.round(v || 0), z: NUMF });
+  const hdr = (names, keyCols) => names.map((n, i) => ({ v: n, s: (keyCols || []).includes(i) ? XS.headKey : XS.head }));
+  const cN = (v, s, z) => ({ v: Math.round(v || 0), z: z || NUMF, s: s || XS.cell });
+  const cF = (f, v, s, z) => ({ f, v: v == null || v === '' ? undefined : v, z: z || NUMF, s: s || XS.cell });
   const gv = (a, b) => { const v = E.growth(a, b); return v == null ? '' : Math.round(v * 10000) / 10000; };
+  const pctF = (num, den, v, s) => cF(`IF(${den}>0,${num}/${den}-1,"")`, v, s || XS.cell, PCTF);
+  const L = (i) => XLSX.utils.encode_col(i);
   const fileName = (kind) => `Target_${S.ctx.M}_${kind}.xlsx`;
-  function cpEcomArea(area, sku) { let cp = 0, ec = 0, mt = 0; coAllKeys().forEach((k) => { const [n, s] = k.split('\t'); if (s === sku && nppArea(n) === area) { const v = coOf(n, s); cp += v.cp; ec += v.ecom; mt += v.mont; } }); return { mt, cp, ec }; }
+  const titleRows = (t) => [[{ v: t, s: XS.title }], [{ v: `Tháng ${fm(S.ctx.M)} · M-1 ${fm(S.ctx.M1)} · L3M ${S.ctx.L3M.map(fm).join(', ')} · LY ${fm(S.ctx.LY)} · Ô vàng cột Adjust sửa tay được, các cột còn lại tự tính lại.`, s: XS.note }], []];
 
-  /* Xuất Area / Distributor: bảng tổng quan gọn, có dòng tổng theo Area hoặc NPP */
-  function overviewSheet(level) {
-    const isA = level === 'area'; const rows = isA ? S.areaRows : S.nppRows;
-    const head = isA ? ['Area', 'ShortCode'] : ['Area', 'NPP', 'ShortCode'];
-    const out = [[...head, 'Target Split', 'Target Final', 'CP', 'Ecom', 'MONT', 'Adjust', 'vs M-1', 'vs L3M', 'vs LY']];
-    const line = (lab, o, bold) => out.push([...lab, n0(o.split), n0(o.fin), n0(o.cp), n0(o.ec), n0(o.mt), n0(o.adj),
-      { v: gv(o.tot, o.t1), z: PCTF }, { v: gv(o.tot, o.l3m), z: PCTF }, { v: S.ctx.hasLY ? gv(o.tot, o.ly) : '', z: PCTF }]);
-    const acc = () => ({ split: 0, fin: 0, cp: 0, ec: 0, mt: 0, adj: 0, tot: 0, t1: 0, l3m: 0, ly: 0 });
-    const add = (o, r) => {
-      const ce = isA ? cpEcomArea(r.area, r.sku) : { cp: r.cp, ec: r.ecom, mt: r.mont || 0 };
-      const adj = isA ? aAdj(r) : nAdj(r), fin = r.split + adj;
-      o.split += r.split; o.fin += fin; o.cp += ce.cp; o.ec += ce.ec; o.mt += ce.mt; o.adj += adj; o.tot += fin + ce.cp + ce.ec + ce.mt; o.t1 += r.t1; o.l3m += r.l3m || 0; o.ly += r.ly || 0;
-      return o;
-    };
-    const grand = acc(); const groupKey = (r) => (isA ? r.area : K(r.area, r.npp));
-    [...new Set(rows.map(groupKey))].forEach((gk) => {
-      const rs = rows.filter((r) => groupKey(r) === gk); const sub = acc();
-      rs.forEach((r) => { const o = add(acc(), r); add(sub, r); add(grand, r); line(isA ? [r.area, r.sku] : [r.area, r.npp, r.sku], o); });
-      line(isA ? [rs[0].area, 'Tổng'] : [rs[0].area, rs[0].npp, 'Tổng'], sub);
+  /* ---- Area: chi tiết (Area × SKU) + tổng quan (theo Area) + kiểm tra theo SKU ---- */
+  function areaBook(wb) {
+    const H0 = 3; // 3 dòng tiêu đề trước bảng
+    const rows = S.areaRows.slice().sort((a, b) => coll.compare(a.area, b.area) || (b.split - a.split));
+    // A Area B SKU C Split D Adjust E Final F CP G Ecom H MONT I Tổng J M-1 K L3M L LY M-O growth P HL/Case Q Tổng HL
+    const det = titleRows('Chi tiết Target Area × SKU');
+    det.push(hdr(['Area', 'ShortCode', 'Target Split', 'Adjust (+/-)', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target Area tổng (HL)'], [8]));
+    const r0 = H0 + 2; // dòng Excel đầu tiên có số
+    rows.forEach((r, i) => {
+      const R = r0 + i, adj = aAdj(r), fin = r.split + adj, tot = fin + r.cp + r.ecom + r.mont, f = E.hlOf(S.ctx, r.sku);
+      det.push([{ v: r.area, s: XS.text }, { v: r.sku, s: XS.bold }, cN(r.split), cN(adj, XS.adj, ADJF), cF(`C${R}+D${R}`, fin, XS.fin), cN(r.cp), cN(r.ecom), cN(r.mont), cF(`E${R}+F${R}+G${R}+H${R}`, tot, XS.bold),
+        cN(r.t1), { v: r.l3m || 0, z: NUMF, s: XS.cell }, r.ly == null ? '' : cN(r.ly), pctF(`I${R}`, `J${R}`, gv(tot, r.t1)), pctF(`I${R}`, `K${R}`, gv(tot, r.l3m)), pctF(`I${R}`, `L${R}`, gv(tot, r.ly)),
+        { v: f, z: '0.0000', s: XS.cell }, cF(`I${R}*P${R}`, tot * f, XS.cell, HLF)]);
     });
-    line(isA ? ['Tổng Region', ''] : ['Tổng Region', '', ''], grand);
-    return sheetOf(out, isA ? [10, 11, 13, 13, 10, 10, 10, 10, 9, 9, 9] : [10, 8, 11, 13, 13, 10, 10, 10, 10, 9, 9, 9]);
+    const rL = r0 + rows.length - 1; const rng = (c) => `ChiTiet_Area!$${c}$${r0}:$${c}$${rL}`;
+    // tổng quan theo Area
+    const areas = [...new Set(rows.map((r) => r.area))];
+    const sum = titleRows('Tổng quan Target theo Area');
+    sum.push(hdr(['Area', 'Target Split', 'Adjust (+/-)', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)'], [7]));
+    const map = { B: 'C', C: 'D', D: 'E', E: 'F', F: 'G', G: 'H', H: 'I', I: 'J', J: 'K', K: 'L', O: 'Q' };
+    const cols = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
+    areas.forEach((a, i) => {
+      const R = r0 + i; const row = [{ v: a, s: XS.bold }];
+      cols.forEach((c) => row.push(cF(`SUMIFS(${rng(map[c])},${rng('A')},$A${R})`, undefined, c === 'H' ? XS.bold : c === 'C' ? XS.adj : XS.cell, c === 'C' ? ADJF : NUMF)));
+      row.push(pctF(`H${R}`, `I${R}`), pctF(`H${R}`, `J${R}`), pctF(`H${R}`, `K${R}`), cF(`SUMIFS(${rng('Q')},${rng('A')},$A${R})`, undefined, XS.cell, HLF));
+      sum.push(row);
+    });
+    const T = r0 + areas.length; const tr = [{ v: 'Tổng Region', s: XS.tot }];
+    cols.forEach((c) => tr.push(cF(`SUM(${c}${r0}:${c}${T - 1})`, undefined, XS.tot, c === 'C' ? ADJF : NUMF)));
+    tr.push(pctF(`H${T}`, `I${T}`, '', XS.tot), pctF(`H${T}`, `J${T}`, '', XS.tot), pctF(`H${T}`, `K${T}`, '', XS.tot), cF(`SUM(O${r0}:O${T - 1})`, undefined, XS.tot, HLF));
+    sum.push(tr);
+    // kiểm tra theo SKU: tổng Target Area tổng phải bằng Target Region
+    const reg = regionSkus(); const skus = Object.keys(reg).filter((x) => reg[x]).sort((a, b) => reg[b] - reg[a]);
+    const chk = titleRows('Kiểm tra tổng theo SKU (Lệch phải bằng 0)');
+    chk.push(hdr(['ShortCode', 'Target Region', 'Tổng Target Area', 'Lệch', 'Tổng Adjust']));
+    skus.forEach((x, i) => { const R = r0 + i; chk.push([{ v: x, s: XS.bold }, cN(reg[x]), cF(`SUMIFS(${rng('I')},${rng('B')},$A${R})`), cF(`C${R}-B${R}`, undefined, XS.bold, ADJF), cF(`SUMIFS(${rng('D')},${rng('B')},$A${R})`, undefined, XS.cell, ADJF)]); });
+    const CT = r0 + skus.length; chk.push([{ v: 'Tổng', s: XS.tot }, ...['B', 'C', 'D', 'E'].map((c) => cF(`SUM(${c}${r0}:${c}${CT - 1})`, undefined, XS.tot, c === 'B' || c === 'C' ? NUMF : ADJF))]);
+    XLSX.utils.book_append_sheet(wb, sheetOf(sum, [12, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 15], H0), 'TongQuan_Area');
+    XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 9, 15], H0), 'ChiTiet_Area');
+    XLSX.utils.book_append_sheet(wb, sheetOf(chk, [11, 13, 15, 10, 12], H0), 'KiemTra_SKU');
+  }
+
+  /* ---- Distributor: chi tiết (NPP × SKU) + tổng quan (theo NPP, có tổng Area) + kiểm tra Area × SKU ---- */
+  function nppBook(wb) {
+    const H0 = 3; const r0 = H0 + 2;
+    const rows = S.nppRows.slice();
+    // A Area B NPP C Name D SKU E Split F Adjust G Final H CP I Ecom J MONT K Tổng L M-1 M L3M N LY O-Q growth R HL/Case S Tổng HL
+    const det = titleRows('Chi tiết Target Distributor × SKU');
+    det.push(hdr(['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'Target Split', 'Adjust (+/-)', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target NPP tổng (HL)'], [10]));
+    rows.forEach((r, i) => {
+      const R = r0 + i, adj = nAdj(r), fin = r.split + adj, tot = fin + r.cp + r.ecom + (r.mont || 0), f = E.hlOf(S.ctx, r.sku);
+      det.push([{ v: r.area, s: XS.text }, { v: r.npp, s: XS.text }, { v: r.name, s: XS.text }, { v: r.sku, s: XS.bold }, cN(r.split), cN(adj, XS.adj, ADJF), cF(`E${R}+F${R}`, fin, XS.fin), cN(r.cp), cN(r.ecom), cN(r.mont), cF(`G${R}+H${R}+I${R}+J${R}`, tot, XS.bold),
+        cN(r.t1), { v: r.l3m || 0, z: NUMF, s: XS.cell }, r.ly == null ? '' : cN(r.ly), pctF(`K${R}`, `L${R}`, gv(tot, r.t1)), pctF(`K${R}`, `M${R}`, gv(tot, r.l3m)), pctF(`K${R}`, `N${R}`, gv(tot, r.ly)),
+        { v: f, z: '0.0000', s: XS.cell }, cF(`K${R}*R${R}`, tot * f, XS.cell, HLF)]);
+    });
+    const rL = r0 + rows.length - 1; const rng = (c) => `ChiTiet_NPP!$${c}$${r0}:$${c}$${rL}`;
+    const sum = titleRows('Tổng quan Target theo Distributor');
+    sum.push(hdr(['Area', 'NPP', 'Target Split', 'Adjust (+/-)', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target NPP tổng (HL)'], [8]));
+    const map = { C: 'E', D: 'F', E: 'G', F: 'H', G: 'I', H: 'J', I: 'K', J: 'L', K: 'M', L: 'N', P: 'S' };
+    const cols = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+    let R = r0;
+    const addRow = (lab, crit, style) => {
+      const row = [{ v: lab[0], s: style || XS.text }, { v: lab[1], s: style || XS.text }];
+      cols.forEach((c) => row.push(cF(`SUMIFS(${rng(map[c])},${crit})`, undefined, style || (c === 'I' ? XS.bold : c === 'D' ? XS.adj : XS.cell), c === 'D' ? ADJF : NUMF)));
+      row.push(pctF(`I${R}`, `J${R}`, '', style), pctF(`I${R}`, `K${R}`, '', style), pctF(`I${R}`, `L${R}`, '', style), cF(`SUMIFS(${rng('S')},${crit})`, undefined, style || XS.cell, HLF));
+      sum.push(row); R++;
+    };
+    [...new Set(rows.map((r) => r.area))].forEach((a) => {
+      [...new Set(rows.filter((r) => r.area === a).map((r) => r.npp))].forEach((n) => addRow([a, n], `${rng('A')},"${a}",${rng('B')},"${n}"`));
+      addRow([a, 'Tổng Area'], `${rng('A')},"${a}"`, XS.sub);
+    });
+    addRow(['Tổng Region', ''], `${rng('A')},"<>"`, XS.tot);
+    // kiểm tra Area × SKU: tổng Target Final các NPP phải bằng Target Final Area
+    const t = S.nppTargets || {}; const keys = Object.keys(t).filter((k) => t[k]).sort(coll.compare);
+    const chk = titleRows('Kiểm tra Target Final NPP theo Area × SKU (Lệch phải bằng 0)');
+    chk.push(hdr(['Area', 'ShortCode', 'Target Final Area', 'Tổng Target Final NPP', 'Lệch', 'Tổng Adjust NPP']));
+    keys.forEach((k, i) => { const [a, x] = k.split('\t'); const RR = r0 + i; chk.push([{ v: a, s: XS.text }, { v: x, s: XS.bold }, cN(t[k]), cF(`SUMIFS(${rng('G')},${rng('A')},$A${RR},${rng('D')},$B${RR})`), cF(`D${RR}-C${RR}`, undefined, XS.bold, ADJF), cF(`SUMIFS(${rng('F')},${rng('A')},$A${RR},${rng('D')},$B${RR})`, undefined, XS.cell, ADJF)]); });
+    XLSX.utils.book_append_sheet(wb, sheetOf(sum, [12, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 15], H0), 'TongQuan_NPP');
+    XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 8, 30, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 9, 15], H0), 'ChiTiet_NPP');
+    XLSX.utils.book_append_sheet(wb, sheetOf(chk, [10, 11, 15, 18, 10, 14], H0), 'KiemTra_AreaSKU');
   }
   function exportLevel(level) {
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, overviewSheet(level), level === 'area' ? 'TongQuan_Area' : 'TongQuan_NPP');
+    if (level === 'area') areaBook(wb); else nppBook(wb);
     XLSX.writeFile(wb, fileName(level === 'area' ? 'Area' : 'Distributor'));
     toast('Đã xuất file Excel');
   }
-
-  /* Xuất toàn bộ: chi tiết + tổng hợp, các cột tính bằng công thức Excel */
   function exportAll() {
-    const c = S.ctx; const wb = XLSX.utils.book_new(); const hlF = (x) => E.hlOf(c, x);
-    const pct = (num, den, v) => ({ f: `IF(${den}>0,${num}/${den}-1,"")`, z: PCTF, v: v === '' || v == null ? undefined : v });
-    if (S.areaRows.length) {
-      // A Area B SKU C Input D Split E Adjust F Final G CP+Ecom H Tổng I M-1 J L3M K LY L-N growth O HL/Case P-S HL T rule
-      const det = [['Area', 'ShortCode', 'Target input', 'Target Split', 'Adjust', 'Target Final', 'CP + Ecom + MONT', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target Area tổng (HL)', 'Target M-1 (HL)', 'SO BQ 3 tháng (HL)', 'SO LY (HL)', 'Nguyên tắc']];
-      S.areaRows.forEach((r, i) => {
-        const R = i + 2, fin = aFin(r), tot = aTot(r), f = hlF(r.sku);
-        det.push([r.area, r.sku, r.input == null ? '' : n0(r.input), n0(r.split), n0(aAdj(r)), { v: fin, f: `D${R}+E${R}`, z: NUMF }, n0(r.co), { v: tot, f: `F${R}+G${R}`, z: NUMF },
-          n0(r.t1), { v: r.l3m || 0, z: NUMF }, r.ly == null ? '' : n0(r.ly), pct(`H${R}`, `I${R}`, gv(tot, r.t1)), pct(`H${R}`, `J${R}`, gv(tot, r.l3m)), pct(`H${R}`, `K${R}`, gv(tot, r.ly)),
-          { v: f, z: '0.0000' }, { v: tot * f, f: `H${R}*O${R}`, z: HLF }, { v: r.t1 * f, f: `I${R}*O${R}`, z: HLF }, { v: r.l3m * f, f: `J${R}*O${R}`, z: HLF }, { v: (r.ly || 0) * f, f: `K${R}*O${R}`, z: HLF }, r.rule]);
-      });
-      const last = det.length;
-      const areas = [...new Set(S.areaRows.map((r) => r.area))];
-      const sum = [['Area', 'Target Split', 'Adjust', 'Target Final', 'CP + Ecom + MONT', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)', 'Target M-1 (HL)']];
-      const col = { B: 'D', C: 'E', D: 'F', E: 'G', F: 'H', G: 'I', H: 'J', I: 'K', M: 'P', N: 'Q' };
-      areas.forEach((a, i) => {
-        const R = i + 2; const row = [a];
-        ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach((L) => row.push({ f: `SUMIFS(Area_ChiTiet!$${col[L]}$2:$${col[L]}$${last},Area_ChiTiet!$A$2:$A$${last},$A${R})`, z: NUMF }));
-        row.push(pct(`F${R}`, `G${R}`), pct(`F${R}`, `H${R}`), pct(`F${R}`, `I${R}`));
-        ['M', 'N'].forEach((L) => row.push({ f: `SUMIFS(Area_ChiTiet!$${col[L]}$2:$${col[L]}$${last},Area_ChiTiet!$A$2:$A$${last},$A${R})`, z: HLF }));
-        sum.push(row);
-      });
-      const T = areas.length + 2; const tr = ['Tổng Region'];
-      ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].forEach((L) => tr.push({ f: `SUM(${L}2:${L}${T - 1})`, z: NUMF }));
-      tr.push(pct(`F${T}`, `G${T}`), pct(`F${T}`, `H${T}`), pct(`F${T}`, `I${T}`), { f: `SUM(M2:M${T - 1})`, z: HLF }, { f: `SUM(N2:N${T - 1})`, z: HLF });
-      sum.push(tr);
-      XLSX.utils.book_append_sheet(wb, sheetOf(sum, [12, 12, 10, 12, 11, 14, 12, 13, 12, 9, 9, 9, 13, 13]), 'Area_TongHop');
-      XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 11, 11, 12, 10, 12, 10, 14, 12, 13, 11, 9, 9, 9, 8, 13, 12, 13, 11, 26]), 'Area_ChiTiet');
-      // định dạng upload Item_Code × Area
-      const skus = [...new Set(S.areaRows.map((r) => r.sku))].sort(coll.compare);
+    const c = S.ctx; const wb = XLSX.utils.book_new();
+    if (S.areaRows.length && !(S.viewer && S.user && S.user.role === 'ASM')) areaBook(wb);
+    if (S.nppRows.length) nppBook(wb);
+    if (S.areaRows.length && !(S.viewer && S.user && S.user.role === 'ASM')) {
+      // định dạng upload Item_Code × Area, Final lấy theo công thức từ ChiTiet_Area
+      const areas = [...new Set(S.areaRows.map((r) => r.area))]; const skus = [...new Set(S.areaRows.map((r) => r.sku))].sort(coll.compare);
+      const n = S.areaRows.length; const rng = (cc) => `ChiTiet_Area!$${cc}$5:$${cc}$${4 + n}`;
       const hd = ['Item_Code', 'GAP_Item']; areas.forEach((a) => hd.push(a + '\nSystem_Target', a + '\nFinal_Target', a + '\nGAP_Target'));
-      const up = [hd]; skus.forEach((x) => { const row = [x, 0]; areas.forEach((a) => { const r = S.areaRows.find((y) => y.area === a && y.sku === x); const fin = r ? aTot(r) : 0; const sys = r ? (r.input != null ? r.input : fin) : 0; row.push(sys, fin, fin - sys); }); up.push(row); });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(up), 'Area_Upload');
-    }
-    if (S.nppRows.length) {
-      // A Area B NPP C Name D SKU E Split F Adjust G Final H CP I Ecom J MONT K Tổng L M-1 M L3M N LY O-Q growth R HL/Case S-V HL W rule
-      const det = [['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'Target Split', 'Adjust', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target NPP tổng (HL)', 'Target M-1 (HL)', 'SO BQ 3 tháng (HL)', 'SO LY (HL)', 'Nguyên tắc']];
-      S.nppRows.forEach((r, i) => {
-        const R = i + 2, fin = nFin(r), tot = nTot(r), f = hlF(r.sku);
-        det.push([r.area, r.npp, r.name, r.sku, n0(r.split), n0(nAdj(r)), { v: fin, f: `E${R}+F${R}`, z: NUMF }, n0(r.cp), n0(r.ecom), n0(r.mont || 0), { v: tot, f: `G${R}+H${R}+I${R}+J${R}`, z: NUMF },
-          n0(r.t1), { v: r.l3m || 0, z: NUMF }, r.ly == null ? '' : n0(r.ly), pct(`K${R}`, `L${R}`, gv(tot, r.t1)), pct(`K${R}`, `M${R}`, gv(tot, r.l3m)), pct(`K${R}`, `N${R}`, gv(tot, r.ly)),
-          { v: f, z: '0.0000' }, { v: tot * f, f: `K${R}*R${R}`, z: HLF }, { v: r.t1 * f, f: `L${R}*R${R}`, z: HLF }, { v: r.l3m * f, f: `M${R}*R${R}`, z: HLF }, { v: (r.ly || 0) * f, f: `N${R}*R${R}`, z: HLF }, r.rule]);
-      });
-      const last = det.length;
-      const keys = [...new Set(S.nppRows.map((r) => K(r.area, r.npp)))];
-      const sum = [['Area', 'NPP', 'Target Split', 'Adjust', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target NPP tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target NPP tổng (HL)', 'Target M-1 (HL)']];
-      const col = { C: 'E', D: 'F', E: 'G', F: 'H', G: 'I', H: 'J', I: 'K', J: 'L', K: 'M', L: 'N', P: 'S', Q: 'T' };
-      const NC = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
-      keys.forEach((k, i) => {
-        const R = i + 2; const [a, n] = k.split('\t'); const row = [a, n];
-        const sf = (L, z) => ({ f: `SUMIFS(NPP_ChiTiet!$${col[L]}$2:$${col[L]}$${last},NPP_ChiTiet!$A$2:$A$${last},$A${R},NPP_ChiTiet!$B$2:$B$${last},$B${R})`, z });
-        NC.forEach((L) => row.push(sf(L, NUMF)));
-        row.push(pct(`I${R}`, `J${R}`), pct(`I${R}`, `K${R}`), pct(`I${R}`, `L${R}`), sf('P', HLF), sf('Q', HLF));
-        sum.push(row);
-      });
-      const T = keys.length + 2; const tr = ['Tổng Region', ''];
-      NC.forEach((L) => tr.push({ f: `SUM(${L}2:${L}${T - 1})`, z: NUMF }));
-      tr.push(pct(`I${T}`, `J${T}`), pct(`I${T}`, `K${T}`), pct(`I${T}`, `L${T}`), { f: `SUM(P2:P${T - 1})`, z: HLF }, { f: `SUM(Q2:Q${T - 1})`, z: HLF });
-      sum.push(tr);
-      XLSX.utils.book_append_sheet(wb, sheetOf(sum, [10, 8, 12, 10, 12, 9, 9, 9, 14, 12, 13, 11, 9, 9, 9, 13, 13]), 'NPP_TongHop');
-      XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 8, 30, 11, 12, 10, 12, 9, 9, 9, 14, 12, 13, 11, 9, 9, 9, 8, 13, 12, 13, 11, 26]), 'NPP_ChiTiet');
+      const up = [hdr(hd)];
+      skus.forEach((x, i) => { const R = i + 2; const row = [{ v: x, s: XS.bold }, cN(0)]; areas.forEach((a, j) => { const r = S.areaRows.find((y) => y.area === a && y.sku === x); const fin = r ? aTot(r) : 0; const sys = r ? (r.input != null ? r.input : fin) : 0; const cs = L(2 + j * 3), cf = L(3 + j * 3);
+        row.push(cN(sys), cF(`SUMIFS(${rng('I')},${rng('A')},"${a}",${rng('B')},$A${R})`, fin, XS.bold), cF(`${cf}${R}-${cs}${R}`, fin - sys, XS.cell, ADJF)); }); up.push(row); });
+      XLSX.utils.book_append_sheet(wb, sheetOf(up, [11, 9].concat(areas.flatMap(() => [13, 13, 11]))), 'Area_Upload');
     }
     if (!S.viewer && S.coRows.length) {
-      const coA = [['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'CP', 'Ecom', 'MONT', 'Tổng CP + Ecom + MONT', 'SO BQ 3 tháng – CP', 'SO BQ 3 tháng – Ecom']];
-      S.coRows.forEach((r, i) => { const v = coOf(r.npp, r.sku), R = i + 2; coA.push([r.area, r.npp, c_name(r.npp), r.sku, n0(v.cp), n0(v.ecom), n0(v.mont), { v: v.cp + v.ecom + v.mont, f: `E${R}+F${R}+G${R}`, z: NUMF }, n0(r.refCp), n0(r.refEcom)]); });
-      XLSX.utils.book_append_sheet(wb, sheetOf(coA, [10, 8, 30, 11, 10, 10, 10, 16, 14, 14]), 'Company_Office');
+      const coA = [hdr(['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'CP', 'Ecom', 'MONT', 'Tổng CP + Ecom + MONT', 'SO BQ 3 tháng – CP', 'SO BQ 3 tháng – Ecom'])];
+      S.coRows.filter((r) => coTot(K(r.npp, r.sku)) || r.refCp || r.refEcom).forEach((r, i) => { const v = coOf(r.npp, r.sku), R = i + 2; coA.push([{ v: r.area, s: XS.text }, { v: r.npp, s: XS.text }, { v: c_name(r.npp), s: XS.text }, { v: r.sku, s: XS.bold }, cN(v.cp, XS.adj), cN(v.ecom, XS.adj), cN(v.mont), cF(`E${R}+F${R}+G${R}`, v.cp + v.ecom + v.mont, XS.bold), cN(r.refCp), cN(r.refEcom)]); });
+      XLSX.utils.book_append_sheet(wb, sheetOf(coA, [10, 8, 30, 11, 10, 10, 10, 18, 15, 15]), 'Company_Office_MONT');
     }
-    const info = [['Target Setting Tool'], ['Tháng chia', fm(c.M)], ['M-1', fm(c.M1)], ['L3M', c.L3M.map(fm).join(', ')], ['LY', fm(c.LY)], ['Segment loại khỏi tỷ trọng', $('#optSegment').value], ['Outlet Ecom', $('#optKeep').value], ['Gộp NPP', $('#optMap').value], ['Nguồn Target Area cho NPP', S.viewer ? 'Bản phát hành trên máy chủ' : S.src === 'file' ? 'File: ' + (S.raw.areaName || '') + ' (trừ CP + Ecom)' : 'Thẻ Target Area (Target Final)'], [], ['Developed by Ta Thi Thu Minh']];
+    const info = [['Target Setting Tool'], ['Tháng chia', fm(c.M)], ['M-1', fm(c.M1)], ['L3M', c.L3M.map(fm).join(', ')], ['LY', fm(c.LY)], ['Segment loại khỏi tỷ trọng', $('#optSegment').value], ['Outlet Ecom', $('#optKeep').value], ['Gộp NPP', $('#optMap').value], ['File MONT', S.raw.montName || '–'], ['Nguồn Target Area cho NPP', S.viewer ? 'Bản phát hành trên máy chủ' : S.src === 'file' ? 'File: ' + (S.raw.areaName || '') + ' (trừ CP + Ecom + MONT)' : 'Thẻ Target Area (Target Final)'], ['Lưu ý', 'Sửa Adjust ở sheet ChiTiet: Target Final, Target tổng, tỷ lệ và sheet TongQuan tự tính lại. Chia lại NPP theo Area mới cần làm trên tool.'], [], ['Developed by Ta Thi Thu Minh']];
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(info), 'Thong_tin');
     wb.Workbook = { CalcPr: { fullCalcOnLoad: true } };
     XLSX.writeFile(wb, fileName('ToanBo'));
@@ -600,7 +647,7 @@
   const dbPut = (rec) => tx('readwrite', (st) => st.put(rec));
   const dbDel = (m) => tx('readwrite', (st) => st.delete(m));
 
-  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, montSku: $('#optMontSku').value, src: S.src }; }
+  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, montSku: $('#optMontSku').value, montBase: $('#optMontBase').checked, src: S.src }; }
   function record() {
     const R = S.raw;
     return { month: S.month, savedAt: Date.now(),
@@ -631,7 +678,7 @@
     S.co = (rec && rec.co) || {}; S.areaAdj = (rec && rec.areaAdj) || {}; S.nppAdj = (rec && rec.nppAdj) || {};
     const st = rec && rec.settings;
     if (st) {
-      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku;
+      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku; if (st.montBase != null) $('#optMontBase').checked = !!st.montBase;
       S.src = st.src || 'tab'; $$('input[name=src]').forEach((r) => (r.checked = r.value === S.src));
     }
     labelM1(); labelSO();
@@ -735,7 +782,7 @@
     return {
       month: S.month, meta: { M: c.M, M1: c.M1, L3M: c.L3M, LY: c.LY, hasLY: c.hasLY }, hl, active: c.active, nppName: names,
       region: regionSkus(), areaInput: S.raw.region && S.raw.region.format === 'area',
-      areaRows: S.areaRows.map((r) => ({ area: r.area, sku: r.sku, input: r.input, split: r.split, t1: r.t1, l3m: r.l3m, ly: r.ly, co: r.co, rule: r.rule })),
+      areaRows: S.areaRows.map((r) => ({ area: r.area, sku: r.sku, input: r.input, split: r.split, t1: r.t1, l3m: r.l3m, ly: r.ly, co: r.co, cp: r.cp, ecom: r.ecom, mont: r.mont, rule: r.rule })),
       plan: E.nppPlan(c, E.areaSkuSet(c, t, keys), keys), co,
       areaFile: S.src === 'file' ? t : null,
     };
@@ -755,6 +802,38 @@
       toast('Đã phát hành lên máy chủ');
     } catch (e) { $('#srvStat').textContent = 'Không phát hành được: ' + e.message; }
     finally { $('#btnPublish').disabled = false; }
+  }
+  /* Giữ Target Area tổng như bản trên máy chủ (bản phát hành + Adjust đã đồng bộ): tính lại Adjust Area */
+  async function matchServerTotals() {
+    if (!S.ctx || !S.areaRows.length || S.viewer) return toast('Cần dữ liệu ở thẻ Raw Data trên máy này');
+    if (!confirm('Tính lại Adjust ở thẻ Target Area để Target Area tổng bằng số trên máy chủ (bản đã phát hành + Adjust đồng bộ gần nhất)? Adjust Area hiện tại trên máy này sẽ bị thay.')) return;
+    $('#btnMatch').disabled = true; $('#srvStat').textContent = 'Đang lấy số trên máy chủ…';
+    try {
+      const j = await api('get', { month: S.month }); const sn = j.snapshot;
+      const adjA = {}; let lastAt = null;
+      j.adjust.forEach((a) => { if (a.level === 'AREA') { adjA[K(a.area, a.sku)] = a.value; } if (!lastAt || new Date(a.at) > new Date(lastAt)) lastAt = a.at; });
+      const old = {}; sn.areaRows.forEach((r) => { const k = K(r.area, r.sku); old[k] = r.split + (adjA[k] || 0) + (r.co || 0); });
+      let changed = 0, oldT = 0, newT = 0; const miss = [];
+      S.areaRows.forEach((r) => {
+        const k = K(r.area, r.sku);
+        if (!(k in old)) { if (r.split || r.co) miss.push(k.replace('\t', ' · ')); return; }
+        const need = Math.round(old[k] - r.split - r.co); const cur = aAdj(r);
+        if (need !== cur) { if (need) S.areaAdj[k] = need; else delete S.areaAdj[k]; S.dirty.add('AREA|' + k); changed++; }
+      });
+      // SKU có dòng mới (không có trên máy chủ): bù phần chênh vào Area lớn nhất của SKU đó để tổng SKU vẫn bằng Target Region
+      const reg = regionSkus(); const fixes = [];
+      [...new Set(S.areaRows.map((r) => r.sku))].forEach((sku) => {
+        const rs = S.areaRows.filter((r) => r.sku === sku); const R = Math.round(reg[sku] || 0);
+        const t = rs.reduce((x, r) => x + aTot(r), 0); const d = Math.round(t - R); if (!d || !R) return;
+        const big = rs.filter((r) => K(r.area, r.sku) in old).sort((x, y) => aTot(y) - aTot(x))[0]; if (!big) return;
+        const k = K(big.area, sku); const v = aAdj(big) - d; if (v) S.areaAdj[k] = v; else delete S.areaAdj[k]; S.dirty.add('AREA|' + k);
+        fixes.push(`${big.area} · ${sku} ${d > 0 ? '−' : '+'}${nf0.format(Math.abs(d))}`);
+      });
+      Object.values(old).forEach((v) => (oldT += v)); S.areaRows.forEach((r) => (newT += aTot(r)));
+      computeNpp(); renderAll(); scheduleSave(); syncStatus();
+      $('#srvStat').textContent = `Đã chỉnh ${changed} ô Adjust Area theo bản máy chủ (phát hành ${new Date(j.publishedAt).toLocaleString('vi-VN')}${lastAt ? ', Adjust đồng bộ gần nhất ' + new Date(lastAt).toLocaleString('vi-VN') : ''}). Tổng máy chủ ${nf0.format(oldT)} · tổng hiện tại ${nf0.format(newT)}${miss.length ? ' · Dòng mới (không có trên máy chủ): ' + miss.slice(0, 6).join(', ') : ''}${fixes.length ? ' · Bù để khớp Target Region: ' + fixes.join(', ') : ''}. Kiểm tra rồi bấm Đồng bộ, sau đó Phát hành.`;
+    } catch (e) { $('#srvStat').textContent = 'Không lấy được số máy chủ: ' + e.message; }
+    finally { $('#btnMatch').disabled = false; }
   }
   async function showLog() {
     $('#mLog').hidden = false; $('#logTbl').innerHTML = '<tbody><tr><td class="l muted">Đang tải…</td></tr></tbody>';
@@ -837,7 +916,7 @@
   /* ---------- wiring ---------- */
   bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO');
   $('#optRegionKind').addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); });
-  ['#optSegment', '#optKeep', '#optMap', '#optMontSku'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); }));
+  ['#optSegment', '#optKeep', '#optMap', '#optMontSku', '#optMontBase'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); }));
   $('#optAreaKind').addEventListener('change', () => { S.nppAdj = {}; recompute(); scheduleSave(); });
   $$('.tab').forEach((b) => b.addEventListener('click', () => { $$('.tab').forEach((x) => x.classList.toggle('on', x === b)); $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab)); ['#areaSum', '#areaDet', '#nppSum', '#nppDet'].forEach(freeze); }));
   $$('#unit button').forEach((b) => b.addEventListener('click', () => { $$('#unit button').forEach((x) => x.classList.toggle('on', x === b)); S.unit = b.dataset.u; renderAll(); }));
@@ -904,7 +983,7 @@
   });
   $('#btnSync').addEventListener('click', () => doSync(false));
   $('#btnLocal').addEventListener('click', () => { if (S.dirty.size && !confirm(`Còn ${S.dirty.size} thay đổi chưa đồng bộ. Vẫn chuyển?`)) return; try { sessionStorage.setItem('tad_local', '1'); } catch (e) { /* bỏ qua */ } location.reload(); });
-  $('#btnPublish').addEventListener('click', doPublish);
+  $('#btnPublish').addEventListener('click', doPublish); $('#btnMatch').addEventListener('click', matchServerTotals);
   $('#btnLog').addEventListener('click', showLog); $('#logClose').addEventListener('click', () => ($('#mLog').hidden = true));
   $('#vMonth').addEventListener('change', (e) => openViewerMonth(+e.target.value).catch((err) => toast(err.message)));
   $('#optServer').addEventListener('change', () => { try { localStorage.setItem('tad_server', $('#optServer').value.trim()); } catch (e) { /* bỏ qua */ } });

@@ -216,3 +216,4 @@ body.locked .gate-foot{display:block}
 .files{grid-template-columns:repeat(5,1fr)}
 @media (max-width:1250px){.files{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:900px){.files{grid-template-columns:1fr}}
+.set-grid .chk2 .inl{display:flex;gap:6px;align-items:flex-start;color:var(--text)}

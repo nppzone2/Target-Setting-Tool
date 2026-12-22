@@ -139,9 +139,11 @@
     const one = (area, npp0, sku, m, q, sg, nm, oid) => {
       const npp = map[npp0] || npp0; const key = K(area, npp, sku, m);
       put(all, key, q);
-      if (mont && oid && mont.has(oid)) { put(mo, key, q); return; }
+      const isMont = !!(mont && oid && mont.has(oid));
+      if (isMont) { put(mo, key, q); if (opts.excludeMontBase) return; }
       const isCO = seg && norm(sg).replace(/\s/g, '') === seg;
       if (!isCO) put(base, key, q);
+      else if (isMont) return; // outlet Company/Office thuộc MONT (vd Icool DC): tính vào MONT, không vào CP/Ecom
       else if (kws.some((k) => norm(nm).includes(k))) put(ecom, key, q);
       else put(cp, key, q);
     };
@@ -202,7 +204,8 @@
     const hl = { ...m1.hl };
     return { M1, M, fileM1: m1.month, L3M, LY, hasLY: so.months.includes(LY), areas, active, nppName: { ...so.names, ...nppName }, t1, agg, hl };
   }
-  const hlOf = (ctx, sku) => (ctx.hl[sku] != null ? ctx.hl[sku] : (/^S/.test(sku) ? 0.0768 : 0.0792));
+  const HL_DEFAULT = { HA12: 0.0396 };
+  const hlOf = (ctx, sku) => (ctx.hl && ctx.hl[sku] != null ? ctx.hl[sku] : HL_DEFAULT[sku] != null ? HL_DEFAULT[sku] : (/^S/.test(sku) ? 0.0768 : 0.0792));
 
   /* sums helpers over area or area+npp */
   function soSum(ctx, which, area, npp, sku, months) {
@@ -282,11 +285,12 @@
     const out = [];
     for (const p of plan) {
       const R = Math.round(areaTargets[K(p.area, p.sku)] || 0);
-      const sp = R > 0 ? lrSplit(R, p.w) : p.w.map(() => 0);
+      // R âm (Adjust Area làm Target Final < 0): chia phần âm theo cùng tỷ trọng để tổng NPP vẫn khớp Area
+      const sp = R > 0 ? lrSplit(R, p.w) : R < 0 ? lrSplit(-R, p.w).map((x) => -x) : p.w.map(() => 0);
       p.npps.forEach((n, i) => {
         const v = i < sp.length ? sp[i] : 0;
         if (!v && !n.t1 && !n.l3m && !n.co) return;
-        out.push({ area: p.area, npp: n.npp, name: n.name, sku: p.sku, areaTarget: R, split: v, t1: n.t1, l3m: n.l3m, ly: n.ly, rule: R > 0 ? p.rule : 'Target Area = 0' });
+        out.push({ area: p.area, npp: n.npp, name: n.name, sku: p.sku, areaTarget: R, split: v, t1: n.t1, l3m: n.l3m, ly: n.ly, rule: R !== 0 ? p.rule : 'Target Area = 0' });
       });
     }
     return out;

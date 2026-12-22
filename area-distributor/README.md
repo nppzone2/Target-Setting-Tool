@@ -36,7 +36,7 @@ NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + 
 - Không có Sale Out L3M: chia theo tỷ trọng Target M-1; không có tiếp thì theo số Target input.
 - Cột Adjust là số cộng/trừ; tổng Adjust từng SKU = 0 thì tổng Target Area khớp Target Region.
 
-**MONT**: nạp file Forecast MONT (hl theo outlet). Tool cộng theo NPP × SKU, đổi sang Case bằng HL/Case của file Target M-1, gộp NPP theo thiết lập (P468>P449) và đổi mã SKU (mặc định TSD20>TSD). Sale Out của các outlet MONT được loại khỏi tỷ trọng chia Area/NPP để không tính trùng.
+**MONT**: nạp file Forecast MONT (hl theo outlet). Tool cộng theo NPP × SKU, đổi sang Case bằng HL/Case của file Target M-1, gộp NPP theo thiết lập (P468>P449) và đổi mã SKU (mặc định TSD20>TSD). SB (Strongbow gộp) được tách theo tỷ trọng Target Region của các SKU Strongbow; SKU có MONT lớn hơn Target Region được quy về đúng số Region. Tỷ trọng chia giữ công thức ban đầu (loại segment Company/Office); có tuỳ chọn loại thêm outlet MONT. Outlet Company/Office thuộc MONT (vd Icool DC) được tính vào MONT, không vào CP. Nút **Khớp Target Area tổng theo máy chủ** tính lại Adjust Area để Target Area tổng bằng bản đã phát hành + Adjust đồng bộ gần nhất.
 
 **3. Target Distributor** – nguồn Target Area:
 1. Cột Target Final ở thẻ Target Area.
@@ -62,10 +62,10 @@ Cột growth (M vs M-1, M vs L3M, M vs LY) so sánh Target tổng (gồm CP + Ec
 - Bấm **Đồng bộ** chỉ gửi các ô vừa sửa, nên không ghi đè số người khác đã sửa; số sau đồng bộ nằm ở cột Adjust.
 
 ## Xuất Excel
-Nút **Xuất Excel** có 3 lựa chọn:
-- **Xuất toàn bộ**: `Area_TongHop`, `Area_ChiTiet`, `Area_Upload`, `NPP_TongHop`, `NPP_ChiTiet`, `Company_Office`, `Thong_tin`. Cột Target Final, Target tổng, vs M-1 / L3M / LY, HL dùng công thức Excel; sheet tổng hợp dùng SUMIFS từ sheet chi tiết.
-- **Xuất Area**: Area, ShortCode, Target Split, Target Final, CP, Ecom, Adjust, vs M-1, vs L3M, vs LY; có dòng tổng từng Area và Tổng Region.
-- **Xuất Distributor**: Area, NPP, ShortCode và các cột như trên; có dòng tổng từng NPP và Tổng Region.
+Nút **Xuất Excel** có 3 lựa chọn, file nào cũng có sheet Tổng quan và Chi tiết riêng, tính bằng công thức (sửa ô Adjust màu vàng ở sheet ChiTiet thì Target Final, Target tổng, tỷ lệ và sheet TongQuan tự nhảy số), định dạng màu như trên web:
+- **Xuất Area**: `TongQuan_Area`, `ChiTiet_Area`, `KiemTra_SKU` (tổng Target Area theo SKU so với Target Region).
+- **Xuất Distributor**: `TongQuan_NPP` (có dòng Tổng Area), `ChiTiet_NPP`, `KiemTra_AreaSKU` (tổng NPP so với Target Final Area).
+- **Xuất toàn bộ**: cả 2 bộ trên + `Area_Upload` (Final_Target theo công thức), `Company_Office_MONT`, `Thong_tin`.
 
 ## Cấu trúc
 ```

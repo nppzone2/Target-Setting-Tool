@@ -7,7 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script>window.XLSX || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>')</script>
 <script src="assets/config.js"></script>
 <script src="assets/engine.js"></script>
 </head>
@@ -64,6 +65,7 @@
           <p class="muted small" id="srvStat">Phát hành tháng đang mở để RCM/ASM đăng nhập xem và Adjust. Phát hành lại khi đổi số liệu gốc; Adjust trên máy chủ được giữ nguyên.</p>
         </div>
         <div class="actions">
+          <button class="btn ghost" id="btnMatch" title="Giữ Target Area tổng như bản trên máy chủ, tính lại cột Adjust">Khớp Target Area tổng theo máy chủ</button>
           <button class="btn" id="btnPublish">Phát hành tháng này</button>
           <button class="btn ghost" id="btnLog">Lịch sử Adjust</button>
         </div>
@@ -126,6 +128,9 @@
         </label>
         <label>Đổi mã SKU file MONT (VD: TSD20&gt;TSD)
           <input type="text" id="optMontSku" value="TSD20>TSD">
+        </label>
+        <label class="chk2"><span>Sale Out outlet MONT trong tỷ trọng chia</span>
+          <span class="inl"><input type="checkbox" id="optMontBase"> Loại outlet MONT khỏi tỷ trọng (mặc định: giữ như công thức ban đầu)</span>
         </label>
         <label>Gộp NPP đã dừng vào NPP nhận (VD: P468&gt;P449)
           <input type="text" id="optMap" value="P468>P449">
