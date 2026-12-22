@@ -62,7 +62,7 @@
       if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
       if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
       if (key === 'region') { S.raw.regionAoa = aoa; S.raw.regionName = fname; S.areaAdj = {}; }
-      if (key === 'area') { S.raw.areaAoa = aoa; S.raw.areaName = fname; S.src = 'file'; $$('input[name=src]').forEach((r) => (r.checked = r.value === 'file')); toast('Thẻ Target Distributor chuyển sang dùng file Target Area'); }
+      if (key === 'area') { S.raw.areaAoa = aoa; S.raw.areaName = fname; S.src = 'file'; $('#srcToggle').checked = true; toast('Thẻ Target Distributor chuyển sang dùng file Target Area'); }
       if (key === 'co') {
         const c = E.parseCO(aoa); S.co = {}; Object.keys(c).forEach((k) => { if (c[k].cp || c[k].ecom) S.co[k] = { cp: Math.round(c[k].cp), ecom: Math.round(c[k].ecom) }; });
         S.raw.coName = fname; $('#sCO').textContent = `${fname} · ${Object.keys(S.co).length} dòng NPP × SKU`;
@@ -381,7 +381,8 @@
   }
   function renderNpp() {
     ['#nppKpi', '#nppSum', '#nppDet', '#nppConcl', '#nppTot'].forEach((s) => ($(s).innerHTML = '')); $('#nppAlert').hidden = true;
-    $('#srcNote').textContent = S.src === 'file' ? (S.raw.areaExt ? `Đang dùng file ${S.raw.areaName} (${S.raw.areaExt.kindUsed}), tool tự trừ CP + Ecom của từng Area.` : 'Chưa có file Target Area: nạp ở thẻ 1. Raw Data.') : 'Đang dùng cột Target Final ở thẻ Target Area.';
+    $('#srcNote').textContent = S.src === 'file' ? (S.raw.areaExt ? `· Đang dùng file ${S.raw.areaName} (${S.raw.areaExt.kindUsed}), tool tự trừ MONT + Ecom + CP của từng Area.` : '· Chưa có file Target Area: nạp ở thẻ 1. Raw Data.') : '· Đang tắt: dùng cột Target Final ở thẻ Target Area.';
+    $('#srcCard').hidden = !(S.user && S.user.role === 'ADMIN' && !S.viewer);
     if (!(S.ctx && S.nppRows.length)) { $('#nppLead').textContent = S.src === 'file' ? 'Cần Target M-1, Sale Out và file Target Area để chia xuống Distributor.' : 'Cần Target M-1, Sale Out và kết quả ở thẻ Target Area để chia xuống Distributor.'; return; }
     fillSelect('#nppFiltA', [...new Set(S.nppRows.map((r) => r.area))]);
     fillSelect('#nppFiltN', [...new Set(S.nppRows.filter((r) => !$('#nppFiltA').value || r.area === $('#nppFiltA').value).map((r) => r.npp))].sort(coll.compare));
@@ -722,7 +723,7 @@
     const st = rec && rec.settings;
     if (st) {
       $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku; $('#optMontBase').checked = st.montBase2 != null ? !!st.montBase2 : true;
-      S.src = st.src || 'tab'; $$('input[name=src]').forEach((r) => (r.checked = r.value === S.src));
+      S.src = st.src || 'tab'; $('#srcToggle').checked = S.src === 'file';
     }
     labelM1(); labelSO();
     if (S.raw.coName) $('#sCO').textContent = `${S.raw.coName} · ${Object.keys(S.co).length} dòng NPP × SKU`;
@@ -775,7 +776,7 @@
     const u = S.user;
     $('#acct').innerHTML = u ? `<span class="who"><b>${esc(u.name)}</b> · ${esc(u.role)}${u.areas && u.areas.length ? ' · ' + esc(u.areas.join(', ')) : ''}</span><button class="btn light" id="btnLogout">Đăng xuất</button>` : '<button class="btn light" id="btnLogin">Đăng nhập</button>';
     $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#btnLocal').hidden = true;
-    if (S.adminServer) $('#saveStatus').textContent = 'Máy này chưa có file gốc: thẻ Target Area / Distributor đang hiển thị bản đã phát hành trên máy chủ. Nạp file bên dưới để tính lại trên máy này.'; $('#pane-npp .card.source').hidden = S.viewer; $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
+    if (S.adminServer) $('#saveStatus').textContent = 'Máy này chưa có file gốc: thẻ Target Area / Distributor đang hiển thị bản đã phát hành trên máy chủ. Nạp file bên dưới để tính lại trên máy này.'; $('#srcCard').hidden = !(u && u.role === 'ADMIN' && !S.viewer); $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
     // thẻ theo vai trò
     const show = { co: !S.viewer || S.adminServer, area: !(S.viewer && u.role === 'ASM'), npp: true };
     $$('.tab').forEach((b) => (b.hidden = !show[b.dataset.tab]));
@@ -963,7 +964,7 @@
   $('#optAreaKind').addEventListener('change', () => { S.nppAdj = {}; recompute(); scheduleSave(); });
   $$('.tab').forEach((b) => b.addEventListener('click', () => { $$('.tab').forEach((x) => x.classList.toggle('on', x === b)); $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab)); ['#areaSum', '#areaDet', '#nppSum', '#nppDet'].forEach(freeze); }));
   $$('#unit button').forEach((b) => b.addEventListener('click', () => { $$('#unit button').forEach((x) => x.classList.toggle('on', x === b)); S.unit = b.dataset.u; renderAll(); }));
-  $$('input[name=src]').forEach((r) => r.addEventListener('change', () => { S.src = $('input[name=src]:checked').value; S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); }));
+  $('#srcToggle').addEventListener('change', (e) => { if (e.target.checked && !S.raw.areaExt) { toast('Chưa có file Target Area: nạp ở thẻ 1. Raw Data'); } S.src = e.target.checked ? 'file' : 'tab'; S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); });
   $('#coFiltA').addEventListener('change', renderCoDetail); $('#coFiltN').addEventListener('change', renderCoDetail); $('#coSku').addEventListener('input', renderCoDetail); $('#coOnly').addEventListener('change', renderCoDetail);
   ['#areaFilt', '#areaSku'].forEach((x) => $(x).addEventListener('change', renderArea));
   $('#areaClearF').addEventListener('click', () => { $('#areaFilt').value = ''; $('#areaSku').value = ''; renderArea(); });

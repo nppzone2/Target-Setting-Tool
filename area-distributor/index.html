@@ -192,13 +192,11 @@
 
   <!-- NPP TAB -->
   <section class="pane" id="pane-npp">
-    <div class="card source">
-      <h3>Nguồn Target Area để chia xuống Distributor</h3>
-      <div class="src-opts">
-        <label class="radio"><input type="radio" name="src" value="tab" checked> Lấy cột Target Final ở thẻ Target Area</label>
-        <label class="radio"><input type="radio" name="src" value="file"> Dùng file Target Area bên ngoài (tool tự trừ CP + Ecom của Area)</label>
-      </div>
-      <p class="muted small" id="srcNote">Nạp file Target Area ở thẻ 1. Raw Data.</p>
+    <div class="card source" id="srcCard" hidden>
+      <label class="switch-row">
+        <span class="switch"><input type="checkbox" id="srcToggle"><span class="knob"></span></span>
+        <span><b>Dùng file Target Area bên ngoài</b> <span class="muted small" id="srcNote">Đang dùng cột Target Final ở thẻ Target Area.</span></span>
+      </label>
     </div>
     <div class="fbar">
       <label>Area<select id="nppFiltA"><option value="">Tất cả</option></select></label>
