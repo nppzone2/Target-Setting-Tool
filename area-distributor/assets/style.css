@@ -176,3 +176,16 @@ body.locked #mLogin .mbox{border:1px solid var(--line);box-shadow:0 1px 3px rgba
 body.locked #lgCancel{display:none}
 .gate-foot{display:none;text-align:center;margin:4px 0 0}
 body.locked .gate-foot{display:block}
+.lead:empty{display:none}
+.tchip .d .gl{display:flex;justify-content:space-between;gap:12px;line-height:1.5}
+.tchip .d .gl b{font-weight:600}
+.tchip .d .gl b.up{color:var(--growth)} .tchip .d .gl b.dn{color:var(--red)}
+.tchip.main .d .gl b.up,.tchip.main .d .gl b.dn{color:#fff}
+.tchip .d .adjl{min-height:18px;margin-bottom:2px}
+.btn,.seg button{white-space:nowrap}
+.tab-tools{flex-wrap:wrap}
+@media (max-width:520px){
+  .tab-tools{justify-content:flex-start;gap:8px}
+  .sync{width:100%;justify-content:space-between}
+  .tchip{min-width:140px}
+}

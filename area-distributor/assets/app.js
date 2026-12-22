@@ -266,10 +266,11 @@
 
   /* sticky total strip */
   function totStrip(el, chips, total, label) {
-    const d = (o) => { const pct = E.growth(o.tot, o.t1); const adj = Math.round(o.adj);
-      return `${adj ? `<span class="${adj > 0 ? 'up' : 'dn'}">Adjust ${fs(o.adj)}</span> · ` : ''}vs M-1 ${fp(pct)}`; };
+    const g = (o) => [['vs M-1', E.growth(o.tot, o.t1)], ['vs L3M', E.growth(o.tot, o.l3m)], ['vs LY', E.growth(o.tot, o.ly)]]
+      .map(([k, v]) => `<div class="gl"><span>${k}</span><b class="${v == null ? '' : v < 0 ? 'dn' : 'up'}">${fp(v)}</b></div>`).join('');
+    const d = (o) => { const adj = Math.round(o.adj); return `<div class="adjl">${adj ? `<span class="${adj > 0 ? 'up' : 'dn'}">Adjust ${fs(o.adj)}</span>` : '&nbsp;'}</div>${g(o)}`; };
     const bad = Math.round(total.adjNet || 0) !== 0;
-    el.innerHTML = `<div class="tchip main ${bad ? 'bad' : ''}"><div class="n">${label}</div><div class="v">${fn(total.tot)} <span style="font-size:12px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="d">${bad ? `Adjust chưa cân: ${fs(total.adjNet)}` : `Adjust đã cân · vs M-1 ${fp(E.growth(total.tot, total.t1))}`}</div></div>` +
+    el.innerHTML = `<div class="tchip main ${bad ? 'bad' : ''}"><div class="n">${label}</div><div class="v">${fn(total.tot)} <span style="font-size:12px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="d"><div class="adjl">${bad ? `Adjust chưa cân: ${fs(total.adjNet)}` : 'Adjust đã cân'}</div>${g(total)}</div></div>` +
       chips.map((c) => `<div class="tchip"><div class="n">${esc(c.name)}</div><div class="v">${fn(c.o.tot)}</div><div class="d">${d(c.o)}</div></div>`).join('');
   }
 
@@ -306,7 +307,7 @@
     if (v.length > 1) li += `<li>Tăng mạnh nhất so với cùng kỳ: ${esc(v[0].a)} (${fp(v[0].g)}); thấp nhất: ${esc(v[v.length - 1].a)} (${fp(v[v.length - 1].g)}). Dùng cột Adjust nếu cần cân lại.</li>`;
     li += ch.length ? `<li>Còn ${ch.length} SKU có tổng Adjust ≠ 0, cần cân lại trước khi chia NPP.</li>` : '<li>Tổng Adjust bằng 0, Target Final sẵn sàng chuyển sang thẻ Target Distributor.</li>';
     $('#areaConcl').innerHTML = `<h3>Kết luận</h3><ul>${li}</ul>`;
-    $('#areaLead').textContent = `Target Region ${fm(S.ctx.M)} trừ CP + Ecom, phần còn lại chia xuống Area theo tỷ trọng Sale Out BQ ${fm(S.ctx.L3M[0])}–${fm(S.ctx.L3M[S.ctx.L3M.length - 1])} (đã loại segment Company/Office).`;
+    $('#areaLead').textContent = '';
     renderAreaDetail();
   }
   function areaRowHtml(r) {
@@ -367,7 +368,7 @@
     if (fb) li += `<li>${fb} dòng không có Sale Out 3 tháng nên chia theo phương án dự phòng (Target M-1; chi tiết ở file Excel xuất ra).</li>`;
     li += ch.length ? `<li>Còn ${ch.length} dòng có tổng Adjust ≠ 0, cần cân lại.</li>` : '<li>Tổng NPP đã khớp Target Area.</li>';
     $('#nppConcl').innerHTML = `<h3>Kết luận</h3><ul>${li}</ul>`;
-    $('#nppLead').textContent = `Target Final Area (${S.src === 'file' ? 'file ' + (S.raw.areaName || '') + ' trừ CP + Ecom' : 'thẻ Target Area'}) chia cho NPP theo tỷ trọng Sale Out BQ ${fm(S.ctx.L3M[0])}–${fm(S.ctx.L3M[S.ctx.L3M.length - 1])} đã loại Company/Office, sau đó cộng CP + Ecom.`;
+    $('#nppLead').textContent = '';
     renderNppDetail();
   }
   function nppRowHtml(r) {

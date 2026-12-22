@@ -16,7 +16,6 @@
   <div class="top-in">
     <div>
       <h1>Target Setting Tool</h1>
-      <p class="sub">Chia Target tháng M xuống Area và Distributor theo tỷ trọng Sale Out 3 tháng gần nhất</p>
     </div>
     <div class="top-r">
       <div class="period" id="period">Chưa có dữ liệu</div>
@@ -165,7 +164,6 @@
         <h3>Chi tiết theo SKU × Area</h3>
         <div class="filters"><button class="btn ghost" id="areaReset">Đặt lại Adjust</button></div>
       </div>
-      <p class="muted small">Adjust là số cộng/trừ (Case) vào Target Split. Target Final = Split + Adjust (chưa gồm CP + Ecom); Target Area tổng = Final + CP + Ecom. Mỗi SKU có dòng tổng; tổng Adjust ≠ 0 sẽ tô đỏ.</p>
       <div class="tbl-wrap tall"><table id="areaDet"></table></div>
     </div>
     <div class="concl" id="areaConcl"></div>
@@ -200,7 +198,6 @@
         <h3>Chi tiết theo Area × SKU × Distributor</h3>
         <div class="filters"><button class="btn ghost" id="nppReset">Đặt lại Adjust</button></div>
       </div>
-      <p class="muted small">Adjust là số cộng/trừ (Case) vào Target Split. Target NPP tổng = Split + Adjust + CP + Ecom. Mỗi Area × SKU có dòng tổng; tổng Adjust ≠ 0 sẽ tô đỏ.</p>
       <div class="tbl-wrap tall"><table id="nppDet"></table></div>
     </div>
     <div class="concl" id="nppConcl"></div>
@@ -210,12 +207,10 @@
 <div class="modal" id="mLogin" hidden>
   <form class="mbox" id="fLogin">
     <h3>Đăng nhập</h3>
-    <p class="muted small">Tài khoản do Admin cấp. RCM xem thẻ Target Area và Target Distributor; ASM xem thẻ Target Distributor của Area phụ trách.</p>
     <label>Tên đăng nhập<input type="text" id="lgUser" autocomplete="username" required></label>
     <label>Mật khẩu<input type="password" id="lgPass" autocomplete="current-password" required></label>
     <p class="small err" id="lgErr"></p>
     <div class="actions end"><button type="button" class="btn ghost" id="lgCancel">Huỷ</button><button class="btn" id="lgOk">Đăng nhập</button></div>
-    <p class="muted small gate-foot">Developed by Ta Thi Thu Minh</p>
   </form>
 </div>
 <div class="modal" id="mLog" hidden>
@@ -224,7 +219,6 @@
     <div class="tbl-wrap tall"><table id="logTbl"></table></div>
   </div>
 </div>
-<footer>Developed by Ta Thi Thu Minh</footer>
 <div class="toast" id="toast" hidden></div>
 <script src="assets/app.js"></script>
 </body>
