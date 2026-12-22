@@ -59,7 +59,10 @@ Cột growth (M vs M-1, M vs L3M, M vs LY) so sánh Target tổng (gồm CP + Ec
 - Bấm **Đồng bộ** chỉ gửi các ô vừa sửa, nên không ghi đè số người khác đã sửa; số sau đồng bộ nằm ở cột Adjust.
 
 ## Xuất Excel
-`Company_Office`, `Area_TongHop`, `Area_ChiTiet`, `Area_Upload` (định dạng Item_Code × Area System/Final/GAP, Final = Target Area tổng), `NPP_TongHop`, `NPP_ChiTiet`, `Thong_tin`.
+Nút **Xuất Excel** có 3 lựa chọn:
+- **Xuất toàn bộ**: `Area_TongHop`, `Area_ChiTiet`, `Area_Upload`, `NPP_TongHop`, `NPP_ChiTiet`, `Company_Office`, `Thong_tin`. Cột Target Final, Target tổng, vs M-1 / L3M / LY, HL dùng công thức Excel; sheet tổng hợp dùng SUMIFS từ sheet chi tiết.
+- **Xuất Area**: Area, ShortCode, Target Split, Target Final, CP, Ecom, Adjust, vs M-1, vs L3M, vs LY; có dòng tổng từng Area và Tổng Region.
+- **Xuất Distributor**: Area, NPP, ShortCode và các cột như trên; có dòng tổng từng NPP và Tổng Region.
 
 ## Cấu trúc
 ```

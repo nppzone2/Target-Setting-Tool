@@ -33,7 +33,14 @@
       <label class="vmonth" id="vMonthWrap" hidden>Tháng<select id="vMonth"></select></label>
       <div class="sync" id="syncWrap" hidden><span class="small" id="syncStat"></span><button class="btn" id="btnSync">Đồng bộ</button><button class="btn ghost" id="btnLocal" hidden title="Mở thẻ Raw Data để nạp file gốc trên máy này">Nạp file trên máy này</button></div>
       <div class="seg" id="unit"><button class="on" data-u="case">Case</button><button data-u="hl">HL</button></div>
-      <button class="btn" id="btnExport" disabled>Xuất Excel</button>
+      <div class="dd">
+        <button class="btn" id="btnExport" disabled>Xuất Excel ▾</button>
+        <div class="ddm" id="exportMenu" hidden>
+          <button data-exp="all"><b>Xuất toàn bộ</b><span>Chi tiết + tổng hợp, có công thức</span></button>
+          <button data-exp="area" id="expArea"><b>Xuất Area</b><span>Tổng quan theo Area × SKU</span></button>
+          <button data-exp="npp"><b>Xuất Distributor</b><span>Tổng quan theo NPP × SKU</span></button>
+        </div>
+      </div>
     </div>
   </nav>
 
