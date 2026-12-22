@@ -493,18 +493,18 @@
   const NUMF = '#,##0;-#,##0;"–"', HLF = '#,##0.0;-#,##0.0;"–"', PCTF = '[Color10]+0.0%;[Red]-0.0%;"–"', ADJF = '[Color10]+#,##0;[Red]-#,##0;"–"';
   const BD = { style: 'thin', color: { rgb: 'E1E6DC' } }; const BORDER = { top: BD, bottom: BD, left: BD, right: BD };
   const XS = {
-    head: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Arial', sz: 10 }, fill: { fgColor: { rgb: '194818' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
-    headKey: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Arial', sz: 10 }, fill: { fgColor: { rgb: '005B24' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
-    cell: { font: { name: 'Arial', sz: 10 }, border: BORDER },
-    text: { font: { name: 'Arial', sz: 10 }, border: BORDER, alignment: { horizontal: 'left' } },
-    bold: { font: { name: 'Arial', sz: 10, bold: true }, border: BORDER },
-    adj: { font: { name: 'Arial', sz: 10, color: { rgb: '0000FF' } }, fill: { fgColor: { rgb: 'FFF8E1' } }, border: BORDER },
-    fin: { font: { name: 'Arial', sz: 10, bold: true, color: { rgb: '194818' } }, border: BORDER },
-    co: { font: { name: 'Arial', sz: 10 }, fill: { fgColor: { rgb: 'F1F7EA' } }, border: BORDER },
-    sub: { font: { name: 'Arial', sz: 10, bold: true }, fill: { fgColor: { rgb: 'F3F6F0' } }, border: BORDER },
-    tot: { font: { name: 'Arial', sz: 10, bold: true, color: { rgb: '194818' } }, fill: { fgColor: { rgb: 'EEF6E6' } }, border: BORDER },
-    title: { font: { name: 'Arial', sz: 13, bold: true, color: { rgb: '005B24' } } },
-    note: { font: { name: 'Arial', sz: 9, italic: true, color: { rgb: '5F6B5F' } } },
+    head: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Calibri', sz: 11 }, fill: { fgColor: { rgb: '194818' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
+    headKey: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Calibri', sz: 11 }, fill: { fgColor: { rgb: '005B24' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
+    cell: { font: { name: 'Calibri', sz: 11 }, border: BORDER },
+    text: { font: { name: 'Calibri', sz: 11 }, border: BORDER, alignment: { horizontal: 'left' } },
+    bold: { font: { name: 'Calibri', sz: 11, bold: true }, border: BORDER },
+    adj: { font: { name: 'Calibri', sz: 11, color: { rgb: '0000FF' } }, fill: { fgColor: { rgb: 'FFF8E1' } }, border: BORDER },
+    fin: { font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '194818' } }, border: BORDER },
+    co: { font: { name: 'Calibri', sz: 11 }, fill: { fgColor: { rgb: 'F1F7EA' } }, border: BORDER },
+    sub: { font: { name: 'Calibri', sz: 11, bold: true }, fill: { fgColor: { rgb: 'F3F6F0' } }, border: BORDER },
+    tot: { font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '194818' } }, fill: { fgColor: { rgb: 'EEF6E6' } }, border: BORDER },
+    title: { font: { name: 'Calibri', sz: 14, bold: true, color: { rgb: '005B24' } } },
+    note: { font: { name: 'Calibri', sz: 10, italic: true, color: { rgb: '5F6B5F' } } },
   };
   /* dựng sheet: rows là mảng hàng, mỗi ô là giá trị hoặc {v, f, z, s}; opts.head = số dòng tiêu đề trên cùng */
   function sheetOf(rows, widths, startRow) {
@@ -658,7 +658,7 @@
       XLSX.utils.book_append_sheet(wb, sheetOf(coA, [10, 8, 30, 11, 11, 11, 11, 10, 10, 10, 18]), 'Company_Office_MONT');
     }
     const info = [['Target Setting Tool'], ['Tháng chia', fm(c.M)], ['M-1', fm(c.M1)], ['L3M', c.L3M.map(fm).join(', ')], ['LY', fm(c.LY)], ['Segment loại khỏi tỷ trọng', $('#optSegment').value], ['Outlet Ecom', $('#optKeep').value], ['Gộp NPP', $('#optMap').value], ['File MONT', S.raw.montName || '–'], ['Nguồn Target Area cho NPP', S.viewer ? 'Bản phát hành trên máy chủ' : S.src === 'file' ? 'File: ' + (S.raw.areaName || '') + ' (trừ CP + Ecom + MONT)' : 'Thẻ Target Area (Target Final)'], ['Lưu ý', 'Sửa Adjust ở sheet ChiTiet: Target Final, Target tổng, tỷ lệ và sheet TongQuan tự tính lại. Chia lại NPP theo Area mới cần làm trên tool.'], [], ['Developed by Ta Thi Thu Minh']];
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(info), 'Thong_tin');
+    XLSX.utils.book_append_sheet(wb, sheetOf(info.map((r, i) => r.map((v) => ({ v, s: i === 0 ? XS.title : XS.text }))), [28, 70]), 'Thong_tin');
     wb.Workbook = { CalcPr: { fullCalcOnLoad: true } };
     XLSX.writeFile(wb, fileName('ToanBo'));
     toast('Đã xuất file Excel');
