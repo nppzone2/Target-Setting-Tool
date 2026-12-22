@@ -24,8 +24,8 @@ Link: https://nppzone2.github.io/Target-Setting-Tool/area-distributor/
 
 ```
 Target Region − (CP + Ecom + MONT)     → phần chia cho Area
-Area:  Split + Adjust (+/-) = Target Final;   Target Area tổng = Final + CP + Ecom + MONT của NPP trong Area
-NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + Ecom + MONT của NPP
+Area:  Split + Adjust (+/-) = Target GT;   Target Area tổng = Final + CP + Ecom + MONT của NPP trong Area
+NPP:   Split + Adjust (+/-) = Target GT;   Target NPP tổng  = Final + CP + Ecom + MONT của NPP
 ```
 
 **1. Raw Data**: chọn tháng, nạp file và nhập CP và Ecom theo NPP × ShortCode (Case), hoặc nạp file, hoặc điền nhanh theo Sale Out BQ 3 tháng (CP = outlet segment Company/Office, Ecom = outlet có tên chứa Shopee/Lazada).
@@ -39,7 +39,7 @@ NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + 
 **MONT**: nạp file Forecast MONT (hl theo outlet). Tool cộng theo NPP × SKU, đổi sang Case bằng HL/Case của file Target M-1, gộp NPP theo thiết lập (P468>P449) và đổi mã SKU (mặc định TSD20>TSD). SB (Strongbow gộp) được tách theo tỷ trọng Target Region của các SKU Strongbow; SKU có MONT lớn hơn Target Region được quy về đúng số Region. Tỷ trọng chia loại segment Company/Office và outlet MONT (mặc định, tránh trùng khi cộng MONT; có thể tắt trong Thiết lập). SKU không còn Sale Out sau khi loại thì chia theo tỷ trọng tổng Sale Out của Area. Outlet Company/Office thuộc MONT (vd Icool DC) được tính vào MONT, không vào CP. Nút **Khớp Target Area tổng theo máy chủ** tính lại Adjust Area để Target Area tổng bằng bản đã phát hành + Adjust đồng bộ gần nhất.
 
 **3. Target Distributor** – nguồn Target Area:
-1. Cột Target Final ở thẻ Target Area.
+1. Cột Target GT ở thẻ Target Area.
 2. File Target Area bên ngoài (tool tự trừ CP + Ecom của các NPP trong Area).
 
 - Chỉ NPP có Target M-1 > 0 trong Area mới nhận phần chia.
@@ -62,9 +62,9 @@ Cột growth (M vs M-1, M vs L3M, M vs LY) so sánh Target tổng (gồm CP + Ec
 - Bấm **Đồng bộ** chỉ gửi các ô vừa sửa, nên không ghi đè số người khác đã sửa; số sau đồng bộ nằm ở cột Adjust.
 
 ## Xuất Excel
-Nút **Xuất Excel** có 3 lựa chọn, file nào cũng có sheet Tổng quan và Chi tiết riêng, tính bằng công thức (sửa ô Adjust màu vàng ở sheet ChiTiet thì Target Final, Target tổng, tỷ lệ và sheet TongQuan tự nhảy số), định dạng màu như trên web:
+Nút **Xuất Excel** có 3 lựa chọn, file nào cũng có sheet Tổng quan và Chi tiết riêng, tính bằng công thức (sửa ô Adjust màu vàng ở sheet ChiTiet thì Target GT, Target tổng, tỷ lệ và sheet TongQuan tự nhảy số), định dạng màu như trên web:
 - **Xuất Area**: `TongQuan_Area`, `ChiTiet_Area`, `KiemTra_SKU` (tổng Target Area theo SKU so với Target Region).
-- **Xuất Distributor**: `TongQuan_Area`, `TongQuan_NPP` (có dòng Tổng Area), `ChiTiet_NPP`, `KiemTra_AreaSKU` (tổng NPP so với Target Final Area).
+- **Xuất Distributor**: `TongQuan_Area`, `TongQuan_NPP` (có dòng Tổng Area), `ChiTiet_NPP`, `KiemTra_AreaSKU` (tổng NPP so với Target GT Area).
 - **Xuất toàn bộ**: cả 2 bộ trên + `Area_Upload` (Final_Target theo công thức), `Company_Office_MONT`, `Thong_tin`.
 
 ## Cấu trúc

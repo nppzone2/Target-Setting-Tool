@@ -1,5 +1,5 @@
 /* Target Setting Tool – UI. Developed by Ta Thi Thu Minh
- * Luồng: Target Region − (CP + Ecom) → chia Area (Split + Adjust = Final) → chia NPP (Split + Adjust = Final) → + CP + Ecom = Target NPP tổng
+ * Luồng: Target Region − (CP + Ecom) → chia Area (Split + Adjust = Target GT) → chia NPP (Split + Adjust = Final) → + CP + Ecom = Target NPP tổng
  */
 (function () {
   'use strict';
@@ -288,10 +288,10 @@
   const filtTxt = (parts) => { const p = parts.filter(Boolean); return p.length ? ' · Lọc: ' + p.map(esc).join(', ') : ''; };
   function skuOrder(rows) { const w = {}; rows.forEach((r) => { w[r.sku] = (w[r.sku] || 0) + (r.split || 0) + (r.t1 || 0); }); return [...new Set(rows.map((r) => r.sku))].sort((x, y) => (w[y] - w[x]) || coll.compare(x, y)); }
 
-  /* cố định các cột bên trái đến hết cột "Target Final" khi cuộn ngang */
+  /* cố định các cột bên trái đến hết cột "Target GT" khi cuộn ngang */
   function freeze(sel) {
     const t = $(sel); if (!t || !t.tHead) return;
-    const ths = [...t.tHead.rows[0].cells]; const idx = ths.findIndex((c) => c.textContent.trim() === 'Target Final');
+    const ths = [...t.tHead.rows[0].cells]; const idx = ths.findIndex((c) => c.textContent.trim() === 'Target GT');
     if (idx < 0 || !t.offsetParent) return;
     const wrapW = t.parentElement.clientWidth; const off = [0];
     ths.forEach((c, i) => (off[i + 1] = off[i] + c.offsetWidth));
@@ -337,7 +337,7 @@
     const rS = S.areaRows.filter((r) => !F.aS || r.sku === F.aS);
     const totAll = agg(rS, AF); totAll.adjNet = rS.reduce((a, r) => a + aAdj(r), 0);
     totStrip($('#areaTot'), [...new Set(rS.map((r) => r.area))].map((a) => ({ name: a, o: agg(rS.filter((r) => r.area === a), AF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.aS ? ' · ' + esc(F.aS) : ''}`);
-    let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
+    let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
     const line = (name, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(name)}</td>${hasIn ? `<td>${fn(o.input)}</td>` : ''}<td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td class="coc">${fn(o.mont)}</td><td class="coc">${fn(o.ecom)}</td><td class="coc">${fn(o.cp)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
     const per = areas.map((a) => ({ a, o: agg(rows.filter((r) => r.area === a), AF) }));
     per.forEach((x) => (h += line(x.a, x.o)));
@@ -350,7 +350,7 @@
     const v = per.map((x) => ({ ...x, g: E.growth(x.o.tot, x.o.ly) })).filter((x) => x.g != null).sort((x, y) => y.g - x.g);
     let li = `<li>Target ${fm(S.ctx.M)}${filtTxt([F.aA, F.aS])}: ${fn(tot.tot)} ${unitName()} (gồm CP + Ecom ${fn(tot.co)}), ${fp(E.growth(tot.tot, tot.t1))} so với M-1, ${fp(E.growth(tot.tot, tot.l3m))} so với L3M, ${fp(E.growth(tot.tot, tot.ly))} so với cùng kỳ.</li>`;
     if (v.length > 1) li += `<li>Tăng mạnh nhất so với cùng kỳ: ${esc(v[0].a)} (${fp(v[0].g)}); thấp nhất: ${esc(v[v.length - 1].a)} (${fp(v[v.length - 1].g)}). Dùng cột Adjust nếu cần cân lại.</li>`;
-    li += ch.length ? `<li>Còn ${ch.length} SKU có tổng Adjust ≠ 0, cần cân lại trước khi chia NPP.</li>` : '<li>Tổng Adjust bằng 0, Target Final sẵn sàng chuyển sang thẻ Target Distributor.</li>';
+    li += ch.length ? `<li>Còn ${ch.length} SKU có tổng Adjust ≠ 0, cần cân lại trước khi chia NPP.</li>` : '<li>Tổng Adjust bằng 0, Target GT sẵn sàng chuyển sang thẻ Target Distributor.</li>';
     $('#areaConcl').innerHTML = `<h3>Kết luận</h3><ul>${li}</ul>`;
     $('#areaLead').textContent = '';
     renderAreaDetail();
@@ -368,7 +368,7 @@
   function renderAreaDetail() {
     const rows = S.areaRows.filter(fArea); let body = '';
     skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2); });
-    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#areaDet');
   }
 
@@ -381,7 +381,7 @@
   }
   function renderNpp() {
     ['#nppKpi', '#nppSum', '#nppDet', '#nppConcl', '#nppTot'].forEach((s) => ($(s).innerHTML = '')); $('#nppAlert').hidden = true;
-    $('#srcNote').textContent = S.src === 'file' ? (S.raw.areaExt ? `· Đang dùng file ${S.raw.areaName} (${S.raw.areaExt.kindUsed}), tool tự trừ MONT + Ecom + CP của từng Area.` : '· Chưa có file Target Area: nạp ở thẻ 1. Raw Data.') : '· Đang tắt: dùng cột Target Final ở thẻ Target Area.';
+    $('#srcNote').textContent = S.src === 'file' ? (S.raw.areaExt ? `· Đang dùng file ${S.raw.areaName} (${S.raw.areaExt.kindUsed}), tool tự trừ MONT + Ecom + CP của từng Area.` : '· Chưa có file Target Area: nạp ở thẻ 1. Raw Data.') : '· Đang tắt: dùng cột Target GT ở thẻ Target Area.';
     $('#srcCard').hidden = !(S.user && S.user.role === 'ADMIN' && !S.viewer);
     if (!(S.ctx && S.nppRows.length)) { $('#nppLead').textContent = S.src === 'file' ? 'Cần Target M-1, Sale Out và file Target Area để chia xuống Distributor.' : 'Cần Target M-1, Sale Out và kết quả ở thẻ Target Area để chia xuống Distributor.'; return; }
     fillSelect('#nppFiltA', [...new Set(S.nppRows.map((r) => r.area))]);
@@ -393,7 +393,7 @@
     const rS = S.nppRows.filter((r) => (!F.nA || r.area === F.nA) && (!F.nS || r.sku === F.nS));
     const totAll = agg(rS, NF); totAll.adjNet = rS.reduce((a, r) => a + nAdj(r), 0);
     totStrip($('#nppTot'), [...new Set(rS.map((r) => r.npp))].map((n) => ({ name: n, o: agg(rS.filter((r) => r.npp === n), NF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.nA ? ' · ' + esc(F.nA) : ''}${F.nS ? ' · ' + esc(F.nS) : ''}`);
-    let h = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
+    let h = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
     const line = (a, n, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(a)}</td><td class="l">${esc(n)}</td><td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td class="coc">${fn(o.mont)}</td><td class="coc">${fn(o.ecom)}</td><td class="coc">${fn(o.cp)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
     const per = [];
     areas.forEach((a) => {
@@ -430,7 +430,7 @@
       body += rs.map(nppRowHtml).join('');
       body += grpRow(`Tổng ${esc(a)} · ${esc(s)}`, rs, NF, 3);
     }));
-    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="16" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="16" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#nppDet');
   }
 
@@ -538,7 +538,7 @@
     const rows = S.areaRows.slice().sort((a, b) => coll.compare(a.area, b.area) || (b.split - a.split));
     // A Area B SKU C Split D Adjust E Final F CP G Ecom H MONT I Tổng J M-1 K L3M L LY M-O growth P HL/Case Q Tổng HL
     const det = titleRows('Chi tiết Target Area × SKU');
-    det.push(hdr(['Area', 'ShortCode', 'Target Split', 'Adjust (+/-)', 'Target Final', 'MONT', 'Ecom', 'CP', 'Target Area tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target Area tổng (HL)'], [8]));
+    det.push(hdr(['Area', 'ShortCode', 'Target Split', 'Adjust (+/-)', 'Target GT', 'MONT', 'Ecom', 'CP', 'Target Area tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target Area tổng (HL)'], [8]));
     const r0 = H0 + 2; // dòng Excel đầu tiên có số
     rows.forEach((r, i) => {
       const R = r0 + i, adj = aAdj(r), fin = r.split + adj, tot = fin + r.cp + r.ecom + r.mont, f = E.hlOf(S.ctx, r.sku);
@@ -550,7 +550,7 @@
     // tổng quan theo Area
     const areas = [...new Set(rows.map((r) => r.area))];
     const sum = titleRows('Tổng quan Target theo Area');
-    sum.push(hdr(['Area', 'Target Split', 'Adjust (+/-)', 'Target Final', 'MONT', 'Ecom', 'CP', 'Target Area tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)'], [7]));
+    sum.push(hdr(['Area', 'Target Split', 'Adjust (+/-)', 'Target GT', 'MONT', 'Ecom', 'CP', 'Target Area tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)'], [7]));
     const map = { B: 'C', C: 'D', D: 'E', E: 'F', F: 'G', G: 'H', H: 'I', I: 'J', J: 'K', K: 'L', O: 'Q' };
     const cols = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
     areas.forEach((a, i) => {
@@ -580,7 +580,7 @@
     const rows = S.nppRows.slice();
     // A Area B NPP C Name D SKU E Split F Adjust G Final H CP I Ecom J MONT K Tổng L M-1 M L3M N LY O-Q growth R HL/Case S Tổng HL
     const det = titleRows('Chi tiết Target Distributor × SKU');
-    det.push(hdr(['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'Target Split', 'Adjust (+/-)', 'Target Final', 'MONT', 'Ecom', 'CP', 'Target NPP tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target NPP tổng (HL)'], [10]));
+    det.push(hdr(['Area', 'NPP', 'Distributor_Name', 'ShortCode', 'Target Split', 'Adjust (+/-)', 'Target GT', 'MONT', 'Ecom', 'CP', 'Target NPP tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'HL/Case', 'Target NPP tổng (HL)'], [10]));
     rows.forEach((r, i) => {
       const R = r0 + i, adj = nAdj(r), fin = r.split + adj, tot = fin + r.cp + r.ecom + (r.mont || 0), f = E.hlOf(S.ctx, r.sku);
       det.push([{ v: r.area, s: XS.text }, { v: r.npp, s: XS.text }, { v: r.name, s: XS.text }, { v: r.sku, s: XS.bold }, cN(r.split), cN(adj, XS.adj, ADJF), cF(`E${R}+F${R}`, fin, XS.fin), cN(r.mont, XS.co), cN(r.ecom, XS.co), cN(r.cp, XS.co), cF(`G${R}+H${R}+I${R}+J${R}`, tot, XS.bold),
@@ -589,7 +589,7 @@
     });
     const rL = r0 + rows.length - 1; const rng = (c) => `ChiTiet_NPP!$${c}$${r0}:$${c}$${rL}`;
     const sum = titleRows('Tổng quan Target theo Distributor');
-    sum.push(hdr(['Area', 'NPP', 'Target Split', 'Adjust (+/-)', 'Target Final', 'MONT', 'Ecom', 'CP', 'Target NPP tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target NPP tổng (HL)'], [8]));
+    sum.push(hdr(['Area', 'NPP', 'Target Split', 'Adjust (+/-)', 'Target GT', 'MONT', 'Ecom', 'CP', 'Target NPP tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target NPP tổng (HL)'], [8]));
     const map = { C: 'E', D: 'F', E: 'G', F: 'H', G: 'I', H: 'J', I: 'K', J: 'L', K: 'M', L: 'N', P: 'S' };
     const cols = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
     let R = r0;
@@ -604,10 +604,10 @@
       addRow([a, 'Tổng Area'], `${rng('A')},"${a}"`, XS.sub);
     });
     addRow(['Tổng Region', ''], `${rng('A')},"<>"`, XS.tot);
-    // kiểm tra Area × SKU: tổng Target Final các NPP phải bằng Target Final Area
+    // kiểm tra Area × SKU: tổng Target GT các NPP phải bằng Target GT Area
     const t = S.nppTargets || {}; const keys = Object.keys(t).filter((k) => t[k]).sort(coll.compare);
-    const chk = titleRows('Kiểm tra Target Final NPP theo Area × SKU (Lệch phải bằng 0)');
-    chk.push(hdr(['Area', 'ShortCode', 'Target Final Area', 'Tổng Target Final NPP', 'Lệch', 'Tổng Adjust NPP']));
+    const chk = titleRows('Kiểm tra Target GT NPP theo Area × SKU (Lệch phải bằng 0)');
+    chk.push(hdr(['Area', 'ShortCode', 'Target GT Area', 'Tổng Target GT NPP', 'Lệch', 'Tổng Adjust NPP']));
     keys.forEach((k, i) => { const [a, x] = k.split('\t'); const RR = r0 + i; chk.push([{ v: a, s: XS.text }, { v: x, s: XS.bold }, cN(t[k]), cF(`SUMIFS(${rng('G')},${rng('A')},$A${RR},${rng('D')},$B${RR})`), cF(`D${RR}-C${RR}`, undefined, XS.bold, ADJF), cF(`SUMIFS(${rng('F')},${rng('A')},$A${RR},${rng('D')},$B${RR})`, undefined, XS.cell, ADJF)]); });
     XLSX.utils.book_append_sheet(wb, sheetOf(sum, [12, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 15], H0), 'TongQuan_NPP');
     XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 8, 30, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 9, 15], H0), 'ChiTiet_NPP');
@@ -617,7 +617,7 @@
   function areaSumFromNpp(wb) {
     const H0 = 3, r0 = H0 + 2; const rL = r0 + S.nppRows.length - 1; const rng = (c) => `ChiTiet_NPP!$${c}$${r0}:$${c}$${rL}`;
     const sum = titleRows('Tổng quan Target theo Area');
-    sum.push(hdr(['Area', 'Target Split', 'Adjust (+/-)', 'Target Final', 'MONT', 'Ecom', 'CP', 'Target Area tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)'], [7]));
+    sum.push(hdr(['Area', 'Target Split', 'Adjust (+/-)', 'Target GT', 'MONT', 'Ecom', 'CP', 'Target Area tổng', 'Target M-1', 'SO L3M', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)'], [7]));
     const map = { B: 'E', C: 'F', D: 'G', E: 'H', F: 'I', G: 'J', H: 'K', I: 'L', J: 'M', K: 'N', O: 'S' };
     const cols = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
     const areas = [...new Set(S.nppRows.map((r) => r.area))];
@@ -658,7 +658,7 @@
       S.coRows.filter((r) => coTot(K(r.npp, r.sku)) || r.refCp || r.refEcom || r.refMont).forEach((r, i) => { const v = coOf(r.npp, r.sku), R = i + 2; coA.push([{ v: r.area, s: XS.text }, { v: r.npp, s: XS.text }, { v: c_name(r.npp), s: XS.text }, { v: r.sku, s: XS.bold }, cN(r.refMont), cN(r.refEcom), cN(r.refCp), cN(v.mont, XS.co), cN(v.ecom, XS.adj), cN(v.cp, XS.adj), cF(`H${R}+I${R}+J${R}`, v.cp + v.ecom + v.mont, XS.bold)]); });
       XLSX.utils.book_append_sheet(wb, sheetOf(coA, [10, 8, 30, 11, 11, 11, 11, 10, 10, 10, 18]), 'Company_Office_MONT');
     }
-    const info = [['Target Setting Tool'], ['Tháng chia', fm(c.M)], ['M-1', fm(c.M1)], ['L3M', c.L3M.map(fm).join(', ')], ['LY', fm(c.LY)], ['Segment loại khỏi tỷ trọng', $('#optSegment').value], ['Outlet Ecom', $('#optKeep').value], ['Gộp NPP', $('#optMap').value], ['File MONT', S.raw.montName || '–'], ['Nguồn Target Area cho NPP', S.viewer ? 'Bản phát hành trên máy chủ' : S.src === 'file' ? 'File: ' + (S.raw.areaName || '') + ' (trừ CP + Ecom + MONT)' : 'Thẻ Target Area (Target Final)'], ['Lưu ý', 'Sửa Adjust ở sheet ChiTiet: Target Final, Target tổng, tỷ lệ và sheet TongQuan tự tính lại. Chia lại NPP theo Area mới cần làm trên tool.'], [], ['Developed by Ta Thi Thu Minh']];
+    const info = [['Target Setting Tool'], ['Tháng chia', fm(c.M)], ['M-1', fm(c.M1)], ['L3M', c.L3M.map(fm).join(', ')], ['LY', fm(c.LY)], ['Segment loại khỏi tỷ trọng', $('#optSegment').value], ['Outlet Ecom', $('#optKeep').value], ['Gộp NPP', $('#optMap').value], ['File MONT', S.raw.montName || '–'], ['Nguồn Target Area cho NPP', S.viewer ? 'Bản phát hành trên máy chủ' : S.src === 'file' ? 'File: ' + (S.raw.areaName || '') + ' (trừ CP + Ecom + MONT)' : 'Thẻ Target Area (Target GT)'], ['Lưu ý', 'Sửa Adjust ở sheet ChiTiet: Target GT, Target tổng, tỷ lệ và sheet TongQuan tự tính lại. Chia lại NPP theo Area mới cần làm trên tool.'], [], ['Developed by Ta Thi Thu Minh']];
     XLSX.utils.book_append_sheet(wb, sheetOf(info.map((r, i) => r.map((v) => ({ v, s: i === 0 ? XS.title : XS.text }))), [28, 70]), 'Thong_tin');
     wb.Workbook = { CalcPr: { fullCalcOnLoad: true } };
     XLSX.writeFile(wb, fileName('ToanBo'));
