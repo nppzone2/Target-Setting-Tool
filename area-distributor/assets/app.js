@@ -47,16 +47,16 @@
   function loadAoa(key, aoa, fname) {
     const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO' }[key];
     try {
-      if (key === 'so') { const so = E.compactSO(aoa); S.raw.so = so; status(sid, 'ok', `${fname} · ${nf0.format(so.rows.length)} dòng · ${fm(so.months[0])}–${fm(so.months[so.months.length - 1])}`); }
-      if (key === 'm1') { const m = E.parseM1(aoa); S.raw.m1 = m; status(sid, 'ok', `${fname} · Target ${fm(m.month)} · ${new Set(m.rows.map((r) => r.npp)).size} NPP`); }
+      if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
+      if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
       if (key === 'region') { S.raw.regionAoa = aoa; S.raw.regionName = fname; S.areaAdj = {}; }
       if (key === 'area') { S.raw.areaAoa = aoa; S.raw.areaName = fname; }
       if (key === 'co') {
         const c = E.parseCO(aoa); S.co = {}; Object.keys(c).forEach((k) => { if (c[k].cp || c[k].ecom) S.co[k] = { cp: Math.round(c[k].cp), ecom: Math.round(c[k].ecom) }; });
-        $('#sCO').textContent = `${fname} · ${Object.keys(S.co).length} dòng NPP × SKU`;
+        S.raw.coName = fname; $('#sCO').textContent = `${fname} · ${Object.keys(S.co).length} dòng NPP × SKU`;
       }
       S.nppAdj = {};
-      recompute();
+      recompute(); scheduleSave();
     } catch (e) { if (key === 'co') $('#sCO').textContent = e.message; else status(sid, 'err', e.message); }
   }
   function bindFile(inputId, key, sid) {
@@ -67,10 +67,12 @@
       ev.target.value = '';
     });
   }
+  const labelSO = () => { const so = S.raw.so; if (so) status('sSO', 'ok', `${S.raw.soName || 'Sale Out'} · ${fm(so.months[0])}–${fm(so.months[so.months.length - 1])} · ${Object.keys(so.names).length} NPP`); else status('sSO', '', 'Chưa chọn file'); };
+  const labelM1 = () => { const m = S.raw.m1; if (m) status('sM1', 'ok', `${S.raw.m1Name || 'Target M-1'} · Target ${fm(m.month)} · ${new Set(m.rows.map((r) => r.npp)).size} NPP`); else status('sM1', '', 'Chưa chọn file'); };
   function opts() {
     const map = {};
     $('#optMap').value.split(/[,;\n]/).forEach((p) => { const m = p.split('>').map((x) => x.trim()); if (m[0] && m[1]) map[m[0]] = m[1]; });
-    return { segment: $('#optSegment').value, ecomKeywords: $('#optKeep').value.split(','), mapping: map };
+    return { segment: $('#optSegment').value, ecomKeywords: $('#optKeep').value.split(','), mapping: map, M: S.month || null };
   }
 
   /* ---------- Company/Office helpers ---------- */
@@ -96,8 +98,11 @@
       try { S.raw.areaExt = E.parseAreaTarget(S.raw.areaAoa, $('#optAreaKind').value); status('sArea', 'ok', `${S.raw.areaName} · ${S.raw.areaExt.kindUsed}`); }
       catch (e) { S.raw.areaExt = null; status('sArea', 'err', e.message); }
     }
+    if (!S.raw.regionAoa) status('sRegion', '', 'Chưa chọn file');
+    if (!S.raw.areaAoa) status('sArea', '', 'Chưa chọn file');
+    if (!S.raw.coName) $('#sCO').textContent = '';
     S.ctx = m1 && so ? E.attachSellers(E.buildContext(m1, so, opts())) : null;
-    const c = S.ctx;
+    const c = S.ctx; monthNote();
     $('#period').innerHTML = c ? `Tháng chia <b>${fm(c.M)}</b> · M-1 ${fm(c.M1)} · L3M ${fm(c.L3M[0])}–${fm(c.L3M[c.L3M.length - 1])} · LY ${fm(c.LY)}${c.hasLY ? '' : ' (chưa có SO)'}` : 'Chưa có dữ liệu';
     buildCoRows();
     computeArea();
@@ -312,7 +317,7 @@
     const r = S.coRows.find((x) => K(x.npp, x.sku) === k); if (r) swapRow(inp.closest('tr'), coRowHtml(r));
     S.nppAdj = {}; computeArea(); computeNpp();
     const sc = $('#coDet').parentElement.scrollTop, act = k + '|' + f;
-    renderCo(); renderArea(); renderNpp();
+    renderCo(); renderArea(); renderNpp(); scheduleSave();
     $('#coDet').parentElement.scrollTop = sc;
     const [kk, ff] = act.split('|'); const el = document.querySelector(`#coDet input[data-k="${CSS.escape(kk)}"][data-f="${ff}"]`); if (el) el.focus();
   }
@@ -322,7 +327,7 @@
     const ov = level === 'area' ? S.areaAdj : S.nppAdj; if (v) ov[k] = v; else delete ov[k];
     const row = level === 'area' ? S.areaRows.find((r) => K(r.area, r.sku) === k) : S.nppRows.find((r) => K(r.area, r.npp, r.sku) === k);
     if (!row) return;
-    inp.value = v; inp.classList.toggle('chg', !!v);
+    inp.value = v; inp.classList.toggle('chg', !!v); scheduleSave();
     swapRow(inp.closest('tr'), level === 'area' ? areaRowHtml(row) : nppRowHtml(row));
     if (level === 'area') { if (S.src === 'tab') { S.nppAdj = {}; computeNpp(); renderNpp(); } renderAreaSummaryOnly(); }
     else { renderNppSummaryOnly(); }
@@ -381,25 +386,138 @@
     XLSX.writeFile(wb, `CP_Ecom_${S.ctx.M}.xlsx`);
   }
 
+
+  /* ---------- lưu source theo tháng (IndexedDB trên trình duyệt) ---------- */
+  const DBN = 'target-area-distributor', ST = 'months';
+  let dbp = null;
+  function db() {
+    if (dbp) return dbp;
+    dbp = new Promise((res, rej) => {
+      if (!window.indexedDB) return rej(new Error('Trình duyệt không hỗ trợ lưu dữ liệu'));
+      const r = indexedDB.open(DBN, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(ST, { keyPath: 'month' });
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+    return dbp;
+  }
+  const tx = (mode, fn) => db().then((d) => new Promise((res, rej) => { const t = d.transaction(ST, mode); const st = t.objectStore(ST); const q = fn(st); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+  const dbGet = (m) => tx('readonly', (st) => st.get(m));
+  const dbAll = () => tx('readonly', (st) => st.getAll());
+  const dbPut = (rec) => tx('readwrite', (st) => st.put(rec));
+  const dbDel = (m) => tx('readwrite', (st) => st.delete(m));
+
+  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, src: S.src }; }
+  function record() {
+    const R = S.raw;
+    return { month: S.month, savedAt: Date.now(),
+      files: { region: R.regionAoa ? { name: R.regionName, aoa: R.regionAoa } : null, m1: R.m1 ? { name: R.m1Name, data: R.m1 } : null,
+        so: R.so ? { name: R.soName, data: R.so } : null, area: R.areaAoa ? { name: R.areaName, aoa: R.areaAoa } : null, co: R.coName || null },
+      co: S.co, areaAdj: S.areaAdj, nppAdj: S.nppAdj, settings: settings() };
+  }
+  let saveT = null;
+  function scheduleSave() {
+    if (!S.month || S.loading) return;
+    clearTimeout(saveT); $('#saveStatus').textContent = 'Đang lưu…';
+    saveT = setTimeout(() => {
+      const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || Object.keys(S.co).length;
+      if (!hasAny) { $('#saveStatus').textContent = `Tháng ${fm(S.month)} chưa có source`; return; }
+      dbPut(record()).then(() => { $('#saveStatus').textContent = `Đã lưu source tháng ${fm(S.month)} lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`; renderSaved(); })
+        .catch((e) => { $('#saveStatus').textContent = 'Không lưu được: ' + e.message; });
+    }, 700);
+  }
+  function applyRecord(rec) {
+    const f = rec ? rec.files : {};
+    S.raw = {};
+    if (f.region) { S.raw.regionAoa = f.region.aoa; S.raw.regionName = f.region.name; }
+    if (f.m1) { S.raw.m1 = f.m1.data; S.raw.m1Name = f.m1.name; }
+    if (f.so) { S.raw.so = f.so.data; S.raw.soName = f.so.name; }
+    if (f.area) { S.raw.areaAoa = f.area.aoa; S.raw.areaName = f.area.name; }
+    if (f.co) S.raw.coName = f.co;
+    S.co = (rec && rec.co) || {}; S.areaAdj = (rec && rec.areaAdj) || {}; S.nppAdj = (rec && rec.nppAdj) || {};
+    const st = rec && rec.settings;
+    if (st) {
+      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map;
+      S.src = st.src || 'tab'; $$('input[name=src]').forEach((r) => (r.checked = r.value === S.src)); $('#srcFile').hidden = S.src !== 'file';
+    }
+    labelM1(); labelSO();
+    if (S.raw.coName) $('#sCO').textContent = `${S.raw.coName} · ${Object.keys(S.co).length} dòng NPP × SKU`;
+  }
+  function setMonth(m, load) {
+    S.month = m; $('#monthM').value = m ? `${Math.floor(m / 100)}-${String(m % 100).padStart(2, '0')}` : '';
+    try { localStorage.setItem('tad_last_month', String(m)); } catch (e) { /* bỏ qua */ }
+    if (!load) { scheduleSave(); return Promise.resolve(); }
+    S.loading = true; const nppKeep = S.nppAdj, areaKeep = S.areaAdj;
+    return dbGet(m).catch(() => null).then((rec) => {
+      applyRecord(rec); S.loading = false;
+      // recompute giữ Adjust đã lưu
+      recompute(); S.areaAdj = rec ? rec.areaAdj || {} : {}; S.nppAdj = rec ? rec.nppAdj || {} : {};
+      computeArea(); computeNpp(); renderAll(); void nppKeep; void areaKeep;
+      $('#saveStatus').textContent = rec ? `Đã mở source tháng ${fm(m)} (lưu lúc ${new Date(rec.savedAt).toLocaleString('vi-VN')})` : `Tháng ${fm(m)} chưa có source, nạp file để bắt đầu`;
+    });
+  }
+  function monthNote() {
+    const el = $('#monthNote'); const c = S.ctx;
+    if (!S.month) { el.className = 'muted small month-note'; el.textContent = 'Chọn tháng M (hoặc nạp file Target M-1, tool tự chọn tháng kế tiếp). Source của mỗi tháng được lưu trên trình duyệt này.'; return; }
+    let t = `M-1: ${fm(E.prevMonth(S.month))} · LY: ${fm(S.month - 100)}`; let warn = false;
+    if (c) t += ` · L3M: ${c.L3M.map(fm).join(', ')}${c.hasLY ? '' : ' · chưa có Sale Out cùng kỳ'}`;
+    if (S.raw.m1 && S.raw.m1.month !== E.prevMonth(S.month)) { t += ` · Lưu ý: file Target M-1 đang là tháng ${fm(S.raw.m1.month)}, khác M-1.`; warn = true; }
+    if (c && c.L3M.length < 3) { t += ' · File Sale Out chưa đủ 3 tháng trước M-1.'; warn = true; }
+    el.className = 'small month-note ' + (warn ? 'warn' : 'muted'); el.textContent = t;
+  }
+  function renderSaved() {
+    dbAll().then((list) => {
+      list.sort((a, b) => b.month - a.month);
+      $('#savedWrap').hidden = !list.length; if (!list.length) return;
+      const nm = (x) => (x && x.name ? esc(x.name) : '<span class="muted">–</span>');
+      $('#savedTbl').innerHTML = `<thead><tr><th class="l">Tháng</th><th class="l">Target Region</th><th class="l">Target M-1</th><th class="l">Sale Out</th><th class="l">File Target Area</th><th>CP/Ecom</th><th class="l">Lưu lúc</th><th></th></tr></thead><tbody>` +
+        list.map((r) => `<tr class="${r.month === S.month ? 'cur' : ''}"><td class="l"><b>${fm(r.month)}</b></td><td class="l">${nm(r.files.region)}</td><td class="l">${nm(r.files.m1)}</td><td class="l">${nm(r.files.so)}</td><td class="l">${nm(r.files.area)}</td><td>${Object.keys(r.co || {}).length} dòng</td><td class="l">${new Date(r.savedAt).toLocaleString('vi-VN')}</td>
+          <td class="l"><button class="btn ghost sm" data-open="${r.month}" ${r.month === S.month ? 'disabled' : ''}>Mở</button> <button class="btn ghost sm del" data-del="${r.month}">Xoá</button></td></tr>`).join('') + '</tbody>';
+    }).catch(() => { $('#savedWrap').hidden = true; });
+  }
+
   /* ---------- wiring ---------- */
   bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fCO', 'co', 'sCO');
-  $('#optRegionKind').addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); });
-  ['#optSegment', '#optKeep', '#optMap'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); }));
-  $('#optAreaKind').addEventListener('change', () => { S.nppAdj = {}; recompute(); });
+  $('#optRegionKind').addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); });
+  ['#optSegment', '#optKeep', '#optMap'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); }));
+  $('#optAreaKind').addEventListener('change', () => { S.nppAdj = {}; recompute(); scheduleSave(); });
   $$('.tab').forEach((b) => b.addEventListener('click', () => { $$('.tab').forEach((x) => x.classList.toggle('on', x === b)); $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab)); }));
   $$('#unit button').forEach((b) => b.addEventListener('click', () => { $$('#unit button').forEach((x) => x.classList.toggle('on', x === b)); S.unit = b.dataset.u; renderAll(); }));
-  $$('input[name=src]').forEach((r) => r.addEventListener('change', () => { S.src = $('input[name=src]:checked').value; $('#srcFile').hidden = S.src !== 'file'; S.nppAdj = {}; computeNpp(); renderNpp(); }));
+  $$('input[name=src]').forEach((r) => r.addEventListener('change', () => { S.src = $('input[name=src]:checked').value; $('#srcFile').hidden = S.src !== 'file'; S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); }));
   $('#coFiltA').addEventListener('change', renderCoDetail); $('#coFiltN').addEventListener('change', renderCoDetail); $('#coSku').addEventListener('input', renderCoDetail); $('#coOnly').addEventListener('change', renderCoDetail);
   $('#areaFilt').addEventListener('change', renderAreaDetail); $('#areaSku').addEventListener('input', renderAreaDetail);
   $('#nppFiltA').addEventListener('change', renderNppDetail); $('#nppFiltN').addEventListener('change', renderNppDetail); $('#nppSku').addEventListener('input', renderNppDetail);
   $('#coDet').addEventListener('change', onCo);
   $('#areaDet').addEventListener('change', (e) => onAdj(e, 'area')); $('#nppDet').addEventListener('change', (e) => onAdj(e, 'npp'));
-  $('#coFill').addEventListener('click', () => { if (!S.ctx) return; S.coRows.forEach((r) => { const cp = Math.round(r.refCp), ec = Math.round(r.refEcom); const k = K(r.npp, r.sku); if (cp > 0 || ec > 0) S.co[k] = { cp: Math.max(0, cp), ecom: Math.max(0, ec) }; else delete S.co[k]; }); S.nppAdj = {}; recompute(); toast('Đã điền CP/Ecom theo SO BQ 3 tháng'); });
-  $('#coClear').addEventListener('click', () => { S.co = {}; S.nppAdj = {}; recompute(); toast('Đã xoá số CP/Ecom'); });
+  $('#coFill').addEventListener('click', () => { if (!S.ctx) return; S.coRows.forEach((r) => { const cp = Math.round(r.refCp), ec = Math.round(r.refEcom); const k = K(r.npp, r.sku); if (cp > 0 || ec > 0) S.co[k] = { cp: Math.max(0, cp), ecom: Math.max(0, ec) }; else delete S.co[k]; }); S.nppAdj = {}; recompute(); scheduleSave(); toast('Đã điền CP/Ecom theo SO BQ 3 tháng'); });
+  $('#coClear').addEventListener('click', () => { S.co = {}; S.raw.coName = null; S.nppAdj = {}; recompute(); scheduleSave(); toast('Đã xoá số CP/Ecom'); });
   $('#coTpl').addEventListener('click', () => { if (!S.ctx) return toast('Cần nạp Target M-1 và Sale Out trước'); try { exportTemplate(); } catch (e) { toast('Lỗi: ' + e.message); } });
-  $('#areaReset').addEventListener('click', () => { S.areaAdj = {}; S.nppAdj = {}; computeNpp(); renderAll(); toast('Đã đặt lại Adjust Area'); });
-  $('#nppReset').addEventListener('click', () => { S.nppAdj = {}; renderNpp(); toast('Đã đặt lại Adjust Distributor'); });
+  $('#areaReset').addEventListener('click', () => { S.areaAdj = {}; S.nppAdj = {}; computeNpp(); renderAll(); scheduleSave(); toast('Đã đặt lại Adjust Area'); });
+  $('#nppReset').addEventListener('click', () => { S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); toast('Đã đặt lại Adjust Distributor'); });
   $('#btnExport').addEventListener('click', () => { try { exportXlsx(); } catch (e) { toast('Lỗi xuất file: ' + e.message); } });
 
-  window.App = { loadAoa, state: S, recompute }; // test hook
+  $('#monthM').addEventListener('change', (e) => {
+    const v = e.target.value; if (!v) return; const m = +v.replace('-', '');
+    if (m === S.month) return;
+    clearTimeout(saveT);
+    const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || Object.keys(S.co).length;
+    const prev = S.month && !S.loading && hasAny ? dbPut(record()).catch(() => null) : Promise.resolve();
+    prev.then(() => setMonth(m, true)).then(renderSaved);
+  });
+  $('#savedTbl').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.open) { $('#monthM').value = `${b.dataset.open.slice(0, 4)}-${b.dataset.open.slice(4)}`; $('#monthM').dispatchEvent(new Event('change')); }
+    if (b.dataset.del) {
+      const m = +b.dataset.del;
+      if (!confirm(`Xoá source đã lưu của tháng ${fm(m)}? Thao tác này không hoàn tác được.`)) return;
+      dbDel(m).then(() => { if (m === S.month) $('#saveStatus').textContent = `Đã xoá source tháng ${fm(m)} (dữ liệu đang mở sẽ được lưu lại nếu bạn chỉnh tiếp)`; renderSaved(); });
+    }
+  });
+  // mở lại tháng gần nhất đã làm
+  (function init() {
+    let last = null; try { last = +localStorage.getItem('tad_last_month') || null; } catch (e) { /* bỏ qua */ }
+    monthNote(); renderSaved();
+    if (last) setMonth(last, true).then(renderSaved);
+  })();
+
+  window.App = { loadAoa, state: S, recompute, setMonth }; // test hook
 })();

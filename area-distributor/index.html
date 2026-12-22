@@ -22,7 +22,32 @@
 </header>
 
 <main>
-  <section class="card inputs">
+  <nav class="tabs" role="tablist">
+    <button class="tab on" data-tab="co" role="tab">1. Raw Data</button>
+    <button class="tab" data-tab="area" role="tab">2. Target Area</button>
+    <button class="tab" data-tab="npp" role="tab">3. Target Distributor</button>
+    <div class="tab-tools">
+      <div class="seg" id="unit"><button class="on" data-u="case">Case</button><button data-u="hl">HL</button></div>
+      <button class="btn" id="btnExport" disabled>Xuất Excel</button>
+    </div>
+  </nav>
+
+  <!-- RAW DATA TAB -->
+  <section class="pane on" id="pane-co">
+    <div class="card month">
+      <div class="sec-head">
+        <h2>Tháng chia Target</h2>
+        <span class="muted small" id="saveStatus">Chọn tháng để lưu source theo tháng</span>
+      </div>
+      <div class="month-row">
+        <label>Tháng M
+          <input type="month" id="monthM">
+        </label>
+        <p class="muted small month-note" id="monthNote">M-1, L3M và LY tự tính theo tháng M. Source của mỗi tháng (file, CP/Ecom, Adjust, thiết lập) được lưu trên trình duyệt này.</p>
+      </div>
+      <div class="tbl-wrap" id="savedWrap" hidden><table id="savedTbl"></table></div>
+    </div>
+  <div class="card inputs">
     <div class="sec-head">
       <h2>Dữ liệu đầu vào</h2>
       <p class="muted">File được xử lý ngay trên trình duyệt, không tải lên server.</p>
@@ -65,20 +90,8 @@
       </div>
       <p class="muted small">Luồng chia: Target Region − (CP + Ecom) → chia Area → chia NPP theo Sale Out BQ 3 tháng đã loại segment Company/Office → cộng CP + Ecom vào NPP được chỉ định. Các cột growth so sánh trên Target tổng (đã gồm CP + Ecom) với Sale Out đầy đủ.</p>
     </details>
-  </section>
-
-  <nav class="tabs" role="tablist">
-    <button class="tab on" data-tab="co" role="tab">1. Company/Office</button>
-    <button class="tab" data-tab="area" role="tab">2. Target Area</button>
-    <button class="tab" data-tab="npp" role="tab">3. Target Distributor</button>
-    <div class="tab-tools">
-      <div class="seg" id="unit"><button class="on" data-u="case">Case</button><button data-u="hl">HL</button></div>
-      <button class="btn" id="btnExport" disabled>Xuất Excel</button>
-    </div>
-  </nav>
-
-  <!-- COMPANY/OFFICE TAB -->
-  <section class="pane on" id="pane-co">
+  </div>
+    <div class="sec-head co-head"><h2>Company/Office (CP + Ecom)</h2></div>
     <p class="lead" id="coLead">Nhập số CP và Ecom theo NPP × ShortCode (Case). Tổng CP + Ecom được trừ khỏi Target Region trước khi chia Area, sau đó cộng lại cho đúng NPP.</p>
     <div class="kpis k3" id="coKpi"></div>
     <div class="alert" id="coAlert" hidden></div>
