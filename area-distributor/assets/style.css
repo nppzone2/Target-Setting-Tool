@@ -199,3 +199,10 @@ body.locked .gate-foot{display:block}
 .kpis{gap:12px;margin-bottom:16px}
 .totbar{display:grid;grid-auto-flow:column}
 .tchip,.tchip.main{min-width:0}
+/* thẻ bằng nhau; nhãn và số đứng sát nhau */
+.kpis{grid-template-columns:repeat(4,1fr)}
+.tchip .d .gl{display:grid;grid-template-columns:52px auto;justify-content:start;gap:8px}
+.tchip .d .gl b{text-align:right;min-width:56px}
+@media (max-width:900px){.kpis{grid-template-columns:1fr 1fr}}
+.tchip{padding:12px 14px}
+.tchip .v,.tchip .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
