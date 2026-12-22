@@ -31,6 +31,7 @@ jobs:
           mkdir -p _site
           cp index.html engine.js _site/
           cp -r legacy _site/
+          cp -r area-distributor _site/
           touch _site/.nojekyll
 
       - name: Cấu hình Pages

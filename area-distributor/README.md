@@ -1,0 +1,57 @@
+# Target Setting Tool – Chia Target Area & Distributor (top-down)
+
+Chia Target tháng M từ Region xuống Area và từ Area xuống Distributor (NPP) theo tỷ trọng Sale Out 3 tháng gần nhất, có tách riêng Company/Office (CP + Ecom). Tool chạy hoàn toàn trên trình duyệt: file Excel được đọc tại máy người dùng, không tải lên server và không lưu trong repo.
+
+Link: https://nppzone2.github.io/Target-Setting-Tool/area-distributor/
+
+## Dữ liệu đầu vào
+
+| File | Nguồn | Cột cần có |
+|---|---|---|
+| Target Region (tháng M) | TargetAreaSys / Target by Area | `Item_Code` × `<Area>\nSystem_Target` (hoặc `Final_Target`); hoặc `ShortCode` + `Target (Case)` |
+| Target M-1 theo Distributor | TargetDistributor | `Area`, `Distributor_Name`, `ShortCode`, `calendar_month`, `Target (Case)`, `Target (Htls)` |
+| Sale Out by Segment | DIP Power BI | `Area_Name`, `Seller_Name`, `Outlet_Name`, `Outlet_Segment`, `OrderMonth`, `ShortCode`, `Quantity` |
+| CP / Ecom (tuỳ chọn) | Tự nhập hoặc template của tool | `NPP` (hoặc `Distributor_Name`), `ShortCode`, `CP`, `Ecom` |
+| Target Area (tuỳ chọn) | TargetArea Upload | `Item_Code` × `<Area>\nFinal_Target` – nguồn thay thế cho thẻ Target Distributor |
+
+Tháng M = tháng của file Target M-1 + 1. L3M = 3 tháng đủ dữ liệu gần nhất trong file Sale Out (trước tháng M-1). LY = cùng tháng M năm trước.
+
+## Luồng chia
+
+```
+Target Region − (CP + Ecom)            → phần chia cho Area
+Area:  Split + Adjust (+/-) = Target Final;   Target Area tổng = Final + CP + Ecom của NPP trong Area
+NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + Ecom của NPP
+```
+
+**1. Company/Office**: nhập CP và Ecom theo NPP × ShortCode (Case), hoặc nạp file, hoặc điền nhanh theo Sale Out BQ 3 tháng (CP = outlet segment Company/Office, Ecom = outlet có tên chứa Shopee/Lazada).
+
+**2. Target Area**
+- Target Region từng SKU trừ tổng CP + Ecom, phần còn lại chia cho Area theo tỷ trọng Sale Out BQ L3M đã loại segment Company/Office.
+- Area có Target input = 0 cho SKU đó không nhận phân bổ.
+- Không có Sale Out L3M: chia theo tỷ trọng Target M-1; không có tiếp thì theo số Target input.
+- Cột Adjust là số cộng/trừ; tổng Adjust từng SKU = 0 thì tổng Target Area khớp Target Region.
+
+**3. Target Distributor** – nguồn Target Area:
+1. Cột Target Final ở thẻ Target Area.
+2. File Target Area bên ngoài (tool tự trừ CP + Ecom của các NPP trong Area).
+
+- Chỉ NPP có Target M-1 > 0 trong Area mới nhận phần chia.
+- Tỷ trọng = Sale Out BQ L3M của NPP theo SKU (đã loại Company/Office); không có thì theo Target M-1, sau đó theo tổng Sale Out NPP.
+- Sau khi chia, CP + Ecom được cộng thẳng vào NPP được chỉ định.
+- NPP đã dừng có thể gộp vào NPP nhận (thiết lập `P468>P449`).
+
+Cột growth (M vs M-1, M vs L3M, M vs LY) so sánh Target tổng (gồm CP + Ecom) với Target M-1 và Sale Out đầy đủ. HL/Case lấy từ file Target M-1; SKU không có thì giả định 0,0792 (Strongbow 0,0768).
+
+## Xuất Excel
+`Company_Office`, `Area_TongHop`, `Area_ChiTiet`, `Area_Upload` (định dạng Item_Code × Area System/Final/GAP, Final = Target Area tổng), `NPP_TongHop`, `NPP_ChiTiet`, `Thong_tin`.
+
+## Cấu trúc
+```
+index.html            Giao diện
+assets/engine.js      Logic chia target (không phụ thuộc giao diện)
+assets/app.js         Đọc file, hiển thị, nhập CP/Ecom, Adjust, xuất Excel (SheetJS)
+assets/style.css      Giao diện tone Heineken / EverGreen 2030
+```
+
+Developed by Ta Thi Thu Minh
