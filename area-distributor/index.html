@@ -71,6 +71,12 @@
         <span class="drop-h">Từ đầu năm đến tháng gần nhất, có cột Outlet_Segment, OrderMonth</span>
         <span class="drop-s" id="sSO">Chưa chọn file</span>
       </label>
+      <label class="drop opt">
+        <input type="file" accept=".xlsx,.xls,.csv" id="fArea">
+        <span class="drop-t">Target Area <span class="tag">Tuỳ chọn</span></span>
+        <span class="drop-h">Dùng cho thẻ Target Distributor khi không lấy từ thẻ Target Area</span>
+        <span class="drop-s" id="sArea">Chưa chọn file</span>
+      </label>
     </div>
     <details class="settings">
       <summary>Thiết lập nguyên tắc chia</summary>
@@ -83,6 +89,9 @@
         </label>
         <label>Outlet Ecom có tên chứa (cách nhau dấu phẩy)
           <input type="text" id="optKeep" value="Shopee, Lazada">
+        </label>
+        <label>Cột dùng ở file Target Area
+          <select id="optAreaKind"><option value="Final_Target">Final_Target</option><option value="System_Target">System_Target</option></select>
         </label>
         <label>Gộp NPP đã dừng vào NPP nhận (VD: P468&gt;P449)
           <input type="text" id="optMap" value="P468>P449">
@@ -119,6 +128,12 @@
 
   <!-- AREA TAB -->
   <section class="pane" id="pane-area">
+    <div class="fbar">
+      <label>Area<select id="areaFilt"><option value="">Tất cả</option></select></label>
+      <label>SKU<select id="areaSku"><option value="">Tất cả</option></select></label>
+      <button class="btn ghost sm" id="areaClearF">Bỏ lọc</button>
+    </div>
+    <div class="totbar" id="areaTot"></div>
     <p class="lead" id="areaLead">Nạp đủ 3 file Target Region, Target M-1 và Sale Out để tool chia Target Region xuống Area.</p>
     <div class="kpis" id="areaKpi"></div>
     <div class="alert" id="areaAlert" hidden></div>
@@ -128,14 +143,10 @@
     </div>
     <div class="card">
       <div class="tbl-head">
-        <h3>Chi tiết Area × ShortCode</h3>
-        <div class="filters">
-          <select id="areaFilt"><option value="">Tất cả Area</option></select>
-          <input type="search" id="areaSku" placeholder="Tìm ShortCode">
-          <button class="btn ghost" id="areaReset">Đặt lại Adjust</button>
-        </div>
+        <h3>Chi tiết theo SKU × Area</h3>
+        <div class="filters"><button class="btn ghost" id="areaReset">Đặt lại Adjust</button></div>
       </div>
-      <p class="muted small">Adjust là số cộng/trừ (Case) vào Target Split. Target Final = Split + Adjust (chưa gồm CP + Ecom); Target Area tổng = Final + CP + Ecom. Tổng Adjust từng SKU nên bằng 0 để khớp Target Region.</p>
+      <p class="muted small">Adjust là số cộng/trừ (Case) vào Target Split. Target Final = Split + Adjust (chưa gồm CP + Ecom); Target Area tổng = Final + CP + Ecom. Mỗi SKU có dòng tổng; tổng Adjust ≠ 0 sẽ tô đỏ.</p>
       <div class="tbl-wrap tall"><table id="areaDet"></table></div>
     </div>
     <div class="concl" id="areaConcl"></div>
@@ -149,17 +160,15 @@
         <label class="radio"><input type="radio" name="src" value="tab" checked> Lấy cột Target Final ở thẻ Target Area</label>
         <label class="radio"><input type="radio" name="src" value="file"> Dùng file Target Area bên ngoài (tool tự trừ CP + Ecom của Area)</label>
       </div>
-      <div class="src-file" id="srcFile" hidden>
-        <label class="drop slim">
-          <input type="file" accept=".xlsx,.xls,.csv" id="fArea">
-          <span class="drop-t">File Target Area</span>
-          <span class="drop-s" id="sArea">Chưa chọn file</span>
-        </label>
-        <label>Cột sử dụng
-          <select id="optAreaKind"><option value="Final_Target">Final_Target</option><option value="System_Target">System_Target</option></select>
-        </label>
-      </div>
+      <p class="muted small" id="srcNote">Nạp file Target Area ở thẻ 1. Raw Data.</p>
     </div>
+    <div class="fbar">
+      <label>Area<select id="nppFiltA"><option value="">Tất cả</option></select></label>
+      <label>Distributor<select id="nppFiltN"><option value="">Tất cả</option></select></label>
+      <label>SKU<select id="nppSku"><option value="">Tất cả</option></select></label>
+      <button class="btn ghost sm" id="nppClearF">Bỏ lọc</button>
+    </div>
+    <div class="totbar" id="nppTot"></div>
     <p class="lead" id="nppLead">Cần Target M-1, Sale Out và nguồn Target Area để chia xuống Distributor.</p>
     <div class="kpis" id="nppKpi"></div>
     <div class="alert" id="nppAlert" hidden></div>
@@ -169,15 +178,10 @@
     </div>
     <div class="card">
       <div class="tbl-head">
-        <h3>Chi tiết Distributor × ShortCode</h3>
-        <div class="filters">
-          <select id="nppFiltA"><option value="">Tất cả Area</option></select>
-          <select id="nppFiltN"><option value="">Tất cả NPP</option></select>
-          <input type="search" id="nppSku" placeholder="Tìm ShortCode">
-          <button class="btn ghost" id="nppReset">Đặt lại Adjust</button>
-        </div>
+        <h3>Chi tiết theo Area × SKU × Distributor</h3>
+        <div class="filters"><button class="btn ghost" id="nppReset">Đặt lại Adjust</button></div>
       </div>
-      <p class="muted small">Adjust là số cộng/trừ (Case) vào Target Split. Target NPP tổng = Split + Adjust + CP + Ecom. Tổng Adjust các NPP trong một Area × SKU nên bằng 0.</p>
+      <p class="muted small">Adjust là số cộng/trừ (Case) vào Target Split. Target NPP tổng = Split + Adjust + CP + Ecom. Mỗi Area × SKU có dòng tổng; tổng Adjust ≠ 0 sẽ tô đỏ.</p>
       <div class="tbl-wrap tall"><table id="nppDet"></table></div>
     </div>
     <div class="concl" id="nppConcl"></div>
