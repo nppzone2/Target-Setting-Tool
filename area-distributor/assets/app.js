@@ -57,6 +57,7 @@
     const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO' }[key];
     try {
       const aoa = pickSheet(key, input);
+      if (S.adminServer) leaveServerView();
       if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
       if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
       if (key === 'region') { S.raw.regionAoa = aoa; S.raw.regionName = fname; S.areaAdj = {}; }
@@ -66,7 +67,7 @@
         S.raw.coName = fname; $('#sCO').textContent = `${fname} · ${Object.keys(S.co).length} dòng NPP × SKU`;
       }
       S.nppAdj = {};
-      recompute(); scheduleSave();
+      recompute(); scheduleSave(); pullAdjust();
     } catch (e) { if (key === 'co') $('#sCO').textContent = e.message; else status(sid, 'err', e.message); }
   }
   function bindFile(inputId, key, sid) {
@@ -572,9 +573,10 @@
   function renderAcct() {
     const u = S.user;
     $('#acct').innerHTML = u ? `<span class="who"><b>${esc(u.name)}</b> · ${esc(u.role)}${u.areas && u.areas.length ? ' · ' + esc(u.areas.join(', ')) : ''}</span><button class="btn light" id="btnLogout">Đăng xuất</button>` : '<button class="btn light" id="btnLogin">Đăng nhập</button>';
-    $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#btnLocal').hidden = !S.adminServer; $('#pane-npp .card.source').hidden = S.viewer; $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
+    $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#btnLocal').hidden = true;
+    if (S.adminServer) $('#saveStatus').textContent = 'Máy này chưa có file gốc: thẻ Target Area / Distributor đang hiển thị bản đã phát hành trên máy chủ. Nạp file bên dưới để tính lại trên máy này.'; $('#pane-npp .card.source').hidden = S.viewer; $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
     // thẻ theo vai trò
-    const show = { co: !S.viewer, area: !(S.viewer && u.role === 'ASM'), npp: true };
+    const show = { co: !S.viewer || S.adminServer, area: !(S.viewer && u.role === 'ASM'), npp: true };
     $$('.tab').forEach((b) => (b.hidden = !show[b.dataset.tab]));
     const cur = $('.tab.on'); if (!cur || cur.hidden) $$('.tab').find((b) => !b.hidden).click();
     syncStatus();
@@ -681,6 +683,14 @@
     try { if (expired) sessionStorage.setItem('tad_msg', 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại'); } catch (e) { /* bỏ qua */ }
     location.reload();
   }
+  function leaveServerView() {
+    S.viewer = false; S.adminServer = false; S.snap = null; S.raw = {}; S.co = {}; S.areaAdj = {}; S.nppAdj = {}; S.ctx = null;
+    $('#vMonthWrap').hidden = true;
+  }
+  async function pullAdjust() {
+    if (!S.user || S.user.role !== 'ADMIN' || S.viewer || !S.month || S.dirty.size) return;
+    try { const j = await api('get', { month: S.month }); applyServerAdjust(j.adjust); computeNpp(); renderAll(); S.lastSync = Date.now(); syncStatus(); scheduleSave(); } catch (e) { /* tháng chưa phát hành */ }
+  }
   async function afterLogin() {
     S.viewer = S.user.role !== 'ADMIN';
     document.body.classList.remove('locked'); $('#mLogin').hidden = true;
@@ -698,6 +708,7 @@
           S.viewer = true; S.adminServer = true; S.raw = {}; S.areaAdj = {}; S.nppAdj = {}; renderAcct();
           let lastV = null; try { lastV = +localStorage.getItem('tad_viewer_month') || null; } catch (e) { /* bỏ qua */ }
           await loadViewerMonths(lastV || S.month);
+          renderAcct(); const ta = $('.tab[data-tab=area]'); if (ta) ta.click();
           toast('Máy này chưa có file gốc: đang mở bản đã phát hành trên máy chủ');
           return;
         }
@@ -737,6 +748,7 @@
 
   $('#monthM').addEventListener('change', (e) => {
     const v = e.target.value; if (!v) return; const m = +v.replace('-', '');
+    if (S.adminServer) { leaveServerView(); S.month = null; }
     if (m === S.month) return;
     clearTimeout(saveT);
     const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || Object.keys(S.co).length;
