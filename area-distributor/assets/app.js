@@ -6,7 +6,7 @@
   const E = window.Engine, $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
   const K = E.K;
   const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
-  const S = { raw: {}, unit: 'case', src: 'tab', ctx: null, areaRows: [], nppRows: [], coRows: [], co: {}, areaAdj: {}, nppAdj: {} };
+  const S = { raw: {}, unit: 'case', src: 'tab', ctx: null, areaRows: [], nppRows: [], coRows: [], co: {}, areaAdj: {}, nppAdj: {}, user: null, token: null, viewer: false, snap: null, vMonth: null, dirty: new Set(), meta: {} };
 
   /* ---------- formatting ---------- */
   const fm = (m) => (m ? String(m % 100).padStart(2, '0') + '/' + Math.floor(m / 100) : '–');
@@ -92,6 +92,7 @@
   function coByAreaSku() { const o = {}; Object.keys(S.co).forEach((k) => { const [n, s] = k.split('\t'); const a = nppArea(n); if (!a) return; const kk = K(a, s); o[kk] = (o[kk] || 0) + S.co[k].cp + S.co[k].ecom; }); return o; }
   function coKeys() { return Object.keys(S.co).filter((k) => S.co[k].cp || S.co[k].ecom).map((k) => { const [n, s] = k.split('\t'); return K(nppArea(n), n, s); }).filter((k) => !k.startsWith('\t')); }
   function regionSkus() {
+    if (S.viewer) return Object.assign({}, (S.snap && S.snap.region) || {});
     const R = S.raw.region; const o = {}; if (!R) return o;
     if (R.format === 'area') Object.keys(R.byArea).forEach((k) => { const s = k.split('\t')[1]; o[s] = (o[s] || 0) + R.byArea[k]; }); else Object.assign(o, R.region);
     return o;
@@ -99,6 +100,7 @@
 
   /* ---------- compute ---------- */
   function recompute() {
+    if (S.viewer) { viewerCompute(); return; }
     const { m1, so } = S.raw;
     if (S.raw.regionAoa) {
       try { S.raw.region = E.parseAreaTarget(S.raw.regionAoa, $('#optRegionKind').value); status('sRegion', 'ok', `${S.raw.regionName} · ${S.raw.region.kindUsed} · ${S.raw.region.areas.length || 'Region'} Area · ${S.raw.region.skus.length} SKU`); }
@@ -131,6 +133,7 @@
     const w = reg; S.coRows.sort((x, y) => coll.compare(x.area, y.area) || coll.compare(x.npp, y.npp) || (w[y.sku] || 0) - (w[x.sku] || 0) || coll.compare(x.sku, y.sku));
   }
   function computeArea() {
+    if (S.viewer) { S.areaRows = S.snap ? S.snap.areaRows.map((r) => Object.assign({}, r)) : []; sortRows(S.areaRows); return; }
     const c = S.ctx; S.areaRows = c && S.raw.region ? E.splitArea(c, S.raw.region, coBySku()) : [];
     const coA = coByAreaSku();
     const have = new Set(S.areaRows.map((r) => K(r.area, r.sku)));
@@ -146,7 +149,8 @@
   const nTot = (r) => nFin(r) + r.cp + r.ecom;
 
   function areaTargetsForNpp() {
-    if (S.src === 'file') {
+    if (S.viewer && S.snap && S.snap.areaFile) return Object.assign({}, S.snap.areaFile);
+    if (S.src === 'file' && !S.viewer) {
       if (!S.raw.areaExt) return null; const coA = coByAreaSku(); const t = {};
       Object.keys(S.raw.areaExt.byArea).forEach((k) => { t[k] = Math.max(0, Math.round(S.raw.areaExt.byArea[k]) - (coA[k] || 0)); });
       return t;
@@ -155,6 +159,12 @@
     const t = {}; S.areaRows.forEach((r) => { t[K(r.area, r.sku)] = Math.max(0, aFin(r)); }); return t;
   }
   function computeNpp() {
+    if (S.viewer) {
+      const t = S.snap ? areaTargetsForNpp() : null;
+      S.nppRows = t ? E.applyPlan(S.snap.plan, t) : [];
+      S.nppRows.forEach((r) => { const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; });
+      sortRows(S.nppRows); S.nppTargets = t; return;
+    }
     const t = S.ctx ? areaTargetsForNpp() : null;
     S.nppRows = t ? E.splitNpp(S.ctx, t, coKeys()) : [];
     S.nppRows.forEach((r) => { Object.assign(r, E.metrics(S.ctx, r.area, r.npp, r.sku)); const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; });
@@ -188,7 +198,13 @@
     const el = $(sel), cur = el.value, first = el.options[0].outerHTML;
     el.innerHTML = first + vals.map((v) => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
   }
-  const adjInput = (k, v, ov) => `<td class="adj"><input type="number" step="1" value="${v || 0}" data-k="${esc(k)}" class="${ov ? 'chg' : ''}" ${S.unit === 'hl' ? 'disabled title="Chuyển về Case để chỉnh"' : ''}></td>`;
+  const adjInput = (k, v, ov, lv) => {
+    const m = S.meta[(lv || '') + '|' + k]; const dirty = S.dirty.has((lv || '') + '|' + k);
+    const tip = S.unit === 'hl' ? 'Chuyển về Case để chỉnh' : m ? `Cập nhật bởi ${m.by} lúc ${new Date(m.at).toLocaleString('vi-VN')}` : '';
+    const ro = !canEdit(lv);
+    return `<td class="adj"><input type="number" step="1" value="${v || 0}" data-k="${esc(k)}" class="${ov ? 'chg' : ''}${dirty ? ' dirty' : ''}" ${m ? `data-by="${esc(m.by)}"` : ''} title="${esc(ro ? 'Tài khoản chỉ được xem ở cấp này' : tip)}" ${S.unit === 'hl' || ro ? 'disabled' : ''}></td>`;
+  };
+  const canEdit = (lv) => !S.user || S.user.role === 'ADMIN' || S.user.role === 'RCM' || (S.user.role === 'ASM' && lv === 'NPP');
   const ruleTd = (r) => `<td class="l rule ${/Fallback|Chỉ có/.test(r.rule) ? 'fb' : ''}">${esc(r.rule)}</td>`;
 
   /* ---------- COMPANY/OFFICE render ---------- */
@@ -259,6 +275,7 @@
   /* ---------- AREA render ---------- */
   const AF = { adj: aAdj, fin: aFin, tot: aTot };
   function areaChecks() {
+    if (S.viewer && S.user && S.user.role === 'ASM') return [];
     const reg = regionSkus(); const co = coBySku(); const fin = {};
     S.areaRows.forEach((r) => { fin[r.sku] = (fin[r.sku] || 0) + aFin(r); });
     return Object.keys(reg).map((s) => ({ sku: s, target: Math.max(0, Math.round(reg[s]) - Math.round(co[s] || 0)), fin: fin[s] || 0 })).filter((x) => x.target !== x.fin);
@@ -294,7 +311,7 @@
   function areaRowHtml(r) {
     const k = K(r.area, r.sku); const o = { tot: u(aTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>
-      ${adjInput(k, aAdj(r), k in S.areaAdj)}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td>${fn(u(r.co, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
+      ${adjInput(k, aAdj(r), k in S.areaAdj, 'AREA')}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td>${fn(u(r.co, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function grpRow(label, rs, F2, cols) {
@@ -355,7 +372,7 @@
   function nppRowHtml(r) {
     const k = K(r.area, r.npp, r.sku); const o = { tot: u(nTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l" title="${esc(r.name)}">${esc(r.npp)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.areaTarget, r.sku))}</td><td>${fn(u(r.split, r.sku))}</td>
-      ${adjInput(k, nAdj(r), k in S.nppAdj)}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td>${fn(u(r.cp, r.sku))}</td><td>${fn(u(r.ecom, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
+      ${adjInput(k, nAdj(r), k in S.nppAdj, 'NPP')}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td>${fn(u(r.cp, r.sku))}</td><td>${fn(u(r.ecom, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderNppDetail() {
@@ -395,9 +412,10 @@
     const inp = ev.target; if (!inp.matches('td.adj input')) return;
     const k = inp.dataset.k; const v = Math.round(+inp.value || 0);
     const ov = level === 'area' ? S.areaAdj : S.nppAdj; if (v) ov[k] = v; else delete ov[k];
+    if (S.user) { S.dirty.add((level === 'area' ? 'AREA' : 'NPP') + '|' + k); syncStatus(); }
     scheduleSave();
     const tbl = level === 'area' ? '#areaDet' : '#nppDet'; const sc = $(tbl).parentElement.scrollTop, ws = window.scrollY;
-    if (level === 'area') { if (S.src === 'tab') { S.nppAdj = {}; computeNpp(); renderNpp(); } renderArea(); } else renderNpp();
+    if (level === 'area') { if (S.viewer || S.src === 'tab') { computeNpp(); renderNpp(); } renderArea(); } else renderNpp();
     window.scrollTo(0, ws); restore(tbl, sc, k);
   }
   function restore(tbl, sc, k) { $(tbl).parentElement.scrollTop = sc; if (k) { const el = document.querySelector(`${tbl} input[data-k="${CSS.escape(k)}"]`); if (el) el.focus(); } }
@@ -481,7 +499,7 @@
   }
   let saveT = null;
   function scheduleSave() {
-    if (!S.month || S.loading) return;
+    if (S.viewer || !S.month || S.loading) return;
     clearTimeout(saveT); $('#saveStatus').textContent = 'Đang lưu…';
     saveT = setTimeout(() => {
       const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || Object.keys(S.co).length;
@@ -540,6 +558,142 @@
     }).catch(() => { $('#savedWrap').hidden = true; });
   }
 
+
+  /* ---------- máy chủ: đăng nhập, phát hành, đồng bộ ---------- */
+  const serverUrl = () => ($('#optServer').value.trim() || (window.TST_CONFIG && window.TST_CONFIG.serverUrl) || '');
+  async function api(action, body) {
+    const url = serverUrl(); if (!url) throw new Error('Chưa cấu hình link máy chủ (Thiết lập nguyên tắc chia → Link máy chủ)');
+    const res = await fetch(url, { method: 'POST', body: JSON.stringify(Object.assign({ action, token: S.token }, body || {})) });
+    const j = await res.json();
+    if (!j.ok) { if (/đăng nhập/i.test(j.error || '') && action !== 'login') { logout(true); } throw new Error(j.error || 'Lỗi máy chủ'); }
+    return j;
+  }
+  function saveSession() { try { if (S.token) localStorage.setItem('tad_session', JSON.stringify({ token: S.token, user: S.user })); else localStorage.removeItem('tad_session'); } catch (e) { /* bỏ qua */ } }
+  function renderAcct() {
+    const u = S.user;
+    $('#acct').innerHTML = u ? `<span class="who"><b>${esc(u.name)}</b> · ${esc(u.role)}${u.areas && u.areas.length ? ' · ' + esc(u.areas.join(', ')) : ''}</span><button class="btn light" id="btnLogout">Đăng xuất</button>` : '<button class="btn light" id="btnLogin">Đăng nhập</button>';
+    $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#pane-npp .card.source').hidden = S.viewer; $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
+    // thẻ theo vai trò
+    const show = { co: !S.viewer, area: !(S.viewer && u.role === 'ASM'), npp: true };
+    $$('.tab').forEach((b) => (b.hidden = !show[b.dataset.tab]));
+    const cur = $('.tab.on'); if (!cur || cur.hidden) $$('.tab').find((b) => !b.hidden).click();
+    syncStatus();
+  }
+  function syncStatus() {
+    const el = $('#syncStat'); if (!el) return; const n = S.dirty.size;
+    el.className = 'small' + (n ? ' warn' : ' muted');
+    el.textContent = n ? `${n} thay đổi chưa đồng bộ` : S.lastSync ? `Đã đồng bộ ${new Date(S.lastSync).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : '';
+  }
+  function applyServerAdjust(list) {
+    S.areaAdj = {}; S.nppAdj = {}; S.meta = {};
+    (list || []).forEach((a) => {
+      if (a.level === 'AREA') { const k = K(a.area, a.sku); if (a.value) S.areaAdj[k] = a.value; S.meta['AREA|' + k] = { by: a.by, at: a.at }; }
+      else { const k = K(a.area, a.npp, a.sku); if (a.value) S.nppAdj[k] = a.value; S.meta['NPP|' + k] = { by: a.by, at: a.at }; }
+    });
+    // giữ các ô đang sửa mà chưa đồng bộ
+    S.dirty.forEach((d) => { const [lv, ...rest] = d.split('|'); const k = rest.join('|'); const src = lv === 'AREA' ? S._pendA : S._pendN; if (src && k in src) (lv === 'AREA' ? S.areaAdj : S.nppAdj)[k] = src[k]; });
+  }
+  function changesPayload() {
+    return [...S.dirty].map((d) => {
+      const [lv, ...rest] = d.split('|'); const k = rest.join('|'); const p = k.split('\t');
+      return lv === 'AREA' ? { level: 'AREA', area: p[0], sku: p[1], value: S.areaAdj[k] || 0 } : { level: 'NPP', area: p[0], npp: p[1], sku: p[2], value: S.nppAdj[k] || 0 };
+    });
+  }
+  const curMonth = () => (S.viewer ? S.vMonth : S.month);
+  async function doSync(quiet) {
+    if (!S.user) return; const m = curMonth(); if (!m) return toast('Chưa chọn tháng');
+    $('#btnSync').disabled = true; $('#syncStat').textContent = 'Đang đồng bộ…';
+    try {
+      const changes = changesPayload();
+      const j = await api('sync', { month: m, changes });
+      S.dirty.clear(); applyServerAdjust(j.adjust); S.lastSync = Date.now();
+      computeNpp(); renderAll(); scheduleSave();
+      if (!quiet) toast(j.rejected ? `Đã đồng bộ ${j.applied} ô; ${j.rejected} ô ngoài phạm vi quyền bị bỏ qua` : `Đã đồng bộ (${j.applied} ô thay đổi)`);
+    } catch (e) { toast('Không đồng bộ được: ' + e.message); }
+    finally { $('#btnSync').disabled = false; syncStatus(); }
+  }
+  function buildSnapshot() {
+    const c = S.ctx; const keys = coKeys();
+    const t = areaTargetsForNpp() || {};
+    const skus = new Set(S.areaRows.map((r) => r.sku).concat(S.nppRows.map((r) => r.sku)));
+    const hl = {}; skus.forEach((x) => (hl[x] = E.hlOf(c, x)));
+    const names = {}; S.nppRows.forEach((r) => (names[r.npp] = r.name));
+    const co = Object.keys(S.co).map((k) => { const [n, sku] = k.split('\t'); return { area: nppArea(n), npp: n, sku, cp: S.co[k].cp, ecom: S.co[k].ecom }; });
+    return {
+      month: S.month, meta: { M: c.M, M1: c.M1, L3M: c.L3M, LY: c.LY, hasLY: c.hasLY }, hl, active: c.active, nppName: names,
+      region: regionSkus(), areaInput: S.raw.region && S.raw.region.format === 'area',
+      areaRows: S.areaRows.map((r) => ({ area: r.area, sku: r.sku, input: r.input, split: r.split, t1: r.t1, l3m: r.l3m, ly: r.ly, co: r.co, rule: r.rule })),
+      plan: E.nppPlan(c, E.areaSkuSet(c, t, keys), keys), co,
+      areaFile: S.src === 'file' ? t : null,
+    };
+  }
+  async function doPublish() {
+    if (!S.ctx || !S.areaRows.length) return toast('Cần đủ dữ liệu ở thẻ Raw Data trước khi phát hành');
+    $('#btnPublish').disabled = true; $('#srvStat').textContent = 'Đang phát hành…';
+    try {
+      const snap = buildSnapshot();
+      await api('publish', { month: S.month, snapshot: snap });
+      // đẩy Adjust đang có ở máy này mà máy chủ chưa có
+      const cur = await api('get', { month: S.month }); const has = new Set(cur.adjust.map((a) => a.level + '|' + (a.level === 'AREA' ? K(a.area, a.sku) : K(a.area, a.npp, a.sku))));
+      Object.keys(S.areaAdj).forEach((k) => { if (!has.has('AREA|' + k)) S.dirty.add('AREA|' + k); });
+      Object.keys(S.nppAdj).forEach((k) => { if (!has.has('NPP|' + k)) S.dirty.add('NPP|' + k); });
+      await doSync(true);
+      $('#srvStat').textContent = `Đã phát hành tháng ${fm(S.month)} lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}. RCM/ASM đăng nhập là thấy số mới.`;
+      toast('Đã phát hành lên máy chủ');
+    } catch (e) { $('#srvStat').textContent = 'Không phát hành được: ' + e.message; }
+    finally { $('#btnPublish').disabled = false; }
+  }
+  async function showLog() {
+    $('#mLog').hidden = false; $('#logTbl').innerHTML = '<tbody><tr><td class="l muted">Đang tải…</td></tr></tbody>';
+    try {
+      const j = await api('log', { month: S.month });
+      $('#logTbl').innerHTML = `<thead><tr><th class="l">Thời gian</th><th class="l">Người sửa</th><th class="l">Vai trò</th><th class="l">Cấp</th><th class="l">Area</th><th class="l">NPP</th><th class="l">SKU</th><th>Cũ</th><th>Mới</th></tr></thead><tbody>` +
+        (j.log.map((r) => `<tr><td class="l">${new Date(r.time).toLocaleString('vi-VN')}</td><td class="l">${esc(r.user)}</td><td class="l">${esc(r.role)}</td><td class="l">${esc(r.level)}</td><td class="l">${esc(r.area)}</td><td class="l">${esc(r.npp)}</td><td class="l">${esc(r.sku)}</td><td>${fs(+r.old)}</td><td>${fs(+r.value)}</td></tr>`).join('') || '<tr><td colspan="9" class="l muted">Chưa có thay đổi.</td></tr>') + '</tbody>';
+    } catch (e) { $('#logTbl').innerHTML = `<tbody><tr><td class="l">${esc(e.message)}</td></tr></tbody>`; }
+  }
+  /* RCM/ASM: dựng lại từ bản phát hành */
+  function viewerCompute() {
+    const sn = S.snap;
+    if (!sn) { S.ctx = null; S.areaRows = []; S.nppRows = []; renderAll(); return; }
+    S.ctx = Object.assign({}, sn.meta, { hl: sn.hl, active: sn.active, nppName: sn.nppName });
+    S.co = {}; (sn.co || []).forEach((x) => (S.co[K(x.npp, x.sku)] = { cp: x.cp, ecom: x.ecom }));
+    S.raw = { region: { format: sn.areaInput ? 'area' : 'region' } };
+    $('#period').innerHTML = `Tháng chia <b>${fm(sn.meta.M)}</b> · M-1 ${fm(sn.meta.M1)} · L3M ${fm(sn.meta.L3M[0])}–${fm(sn.meta.L3M[sn.meta.L3M.length - 1])} · LY ${fm(sn.meta.LY)}`;
+    computeArea(); computeNpp(); renderAll();
+  }
+  async function loadViewerMonths(pick) {
+    const j = await api('months'); const ms = j.months || [];
+    $('#vMonth').innerHTML = ms.map((m) => `<option value="${m.month}">${fm(m.month)}</option>`).join('') || '<option value="">Chưa có tháng phát hành</option>';
+    const m = pick && ms.some((x) => x.month === pick) ? pick : ms.length ? ms[0].month : null;
+    if (m) { $('#vMonth').value = String(m); await openViewerMonth(m); } else { S.snap = null; viewerCompute(); }
+  }
+  async function openViewerMonth(m) {
+    if (S.dirty.size && !confirm(`Còn ${S.dirty.size} thay đổi chưa đồng bộ. Bỏ qua và mở tháng khác?`)) { $('#vMonth').value = String(S.vMonth); return; }
+    toast('Đang tải số tháng ' + fm(m) + '…');
+    const j = await api('get', { month: m });
+    S.vMonth = m; S.snap = j.snapshot; S.dirty.clear(); applyServerAdjust(j.adjust); S.lastSync = Date.now();
+    try { localStorage.setItem('tad_viewer_month', String(m)); } catch (e) { /* bỏ qua */ }
+    viewerCompute(); syncStatus();
+  }
+  function logout(expired) {
+    if (!expired && S.dirty.size && !confirm(`Còn ${S.dirty.size} thay đổi chưa đồng bộ. Vẫn đăng xuất?`)) return;
+    const wasViewer = S.viewer; S.user = null; S.token = null; S.viewer = false; S.snap = null; S.dirty.clear(); S.meta = {}; saveSession();
+    if (expired) toast('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại');
+    if (wasViewer) { S.raw = {}; S.co = {}; S.areaAdj = {}; S.nppAdj = {}; S.ctx = null; S.areaRows = []; S.nppRows = []; const last = S.month; S.month = null; if (last) setMonth(last, true); else recompute(); }
+    renderAcct();
+  }
+  async function afterLogin() {
+    S.viewer = S.user.role !== 'ADMIN';
+    renderAcct();
+    if (S.viewer) {
+      S.raw = {}; S.areaAdj = {}; S.nppAdj = {};
+      let last = null; try { last = +localStorage.getItem('tad_viewer_month') || null; } catch (e) { /* bỏ qua */ }
+      try { await loadViewerMonths(last); } catch (e) { toast(e.message); }
+    } else if (S.month) {
+      try { const j = await api('get', { month: S.month }); applyServerAdjust(j.adjust); computeNpp(); renderAll(); S.lastSync = Date.now(); syncStatus(); } catch (e) { /* tháng chưa phát hành: giữ số trên máy */ }
+    }
+  }
+
   /* ---------- wiring ---------- */
   bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fCO', 'co', 'sCO');
   $('#optRegionKind').addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); });
@@ -584,8 +738,38 @@
   (function init() {
     let last = null; try { last = +localStorage.getItem('tad_last_month') || null; } catch (e) { /* bỏ qua */ }
     monthNote(); renderSaved();
-    if (last) setMonth(last, true).then(renderSaved);
+    let ss = null; try { ss = JSON.parse(localStorage.getItem('tad_session') || 'null'); } catch (e) { /* bỏ qua */ }
+    const viewerSession = ss && ss.user && ss.user.exp > Date.now() && ss.user.role !== 'ADMIN';
+    if (last && !viewerSession) setMonth(last, true).then(renderSaved);
   })();
 
-  window.App = { loadAoa, state: S, recompute, setMonth }; // test hook
+  // đăng nhập
+  document.addEventListener('click', (e) => {
+    if (e.target.id === 'btnLogin') { $('#mLogin').hidden = false; $('#lgErr').textContent = ''; $('#lgUser').focus(); }
+    if (e.target.id === 'btnLogout') logout(false);
+  });
+  $('#lgCancel').addEventListener('click', () => ($('#mLogin').hidden = true));
+  $('#fLogin').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#lgOk').disabled = true; $('#lgErr').textContent = '';
+    try {
+      const j = await api('login', { username: $('#lgUser').value, password: $('#lgPass').value });
+      S.token = j.token; S.user = j.user; saveSession(); $('#mLogin').hidden = true; $('#lgPass').value = '';
+      await afterLogin();
+    } catch (err) { $('#lgErr').textContent = err.message; }
+    finally { $('#lgOk').disabled = false; }
+  });
+  $('#btnSync').addEventListener('click', () => doSync(false));
+  $('#btnPublish').addEventListener('click', doPublish);
+  $('#btnLog').addEventListener('click', showLog); $('#logClose').addEventListener('click', () => ($('#mLog').hidden = true));
+  $('#vMonth').addEventListener('change', (e) => openViewerMonth(+e.target.value).catch((err) => toast(err.message)));
+  $('#optServer').addEventListener('change', () => { try { localStorage.setItem('tad_server', $('#optServer').value.trim()); } catch (e) { /* bỏ qua */ } });
+  window.addEventListener('beforeunload', (e) => { if (S.dirty.size) { e.preventDefault(); e.returnValue = ''; } });
+  (function initSession() {
+    try { $('#optServer').value = localStorage.getItem('tad_server') || ''; } catch (e) { /* bỏ qua */ }
+    let ss = null; try { ss = JSON.parse(localStorage.getItem('tad_session') || 'null'); } catch (e) { /* bỏ qua */ }
+    if (ss && ss.user && ss.user.exp > Date.now()) { S.token = ss.token; S.user = ss.user; setTimeout(() => afterLogin().catch((e) => toast(e.message)), 0); }
+    renderAcct();
+  })();
+
+  window.App = { loadAoa, state: S, recompute, setMonth, _viewer: (snap, adj, user) => { S.user = user; S.viewer = true; S.snap = snap; applyServerAdjust(adj); renderAcct(); viewerCompute(); }, _snapshot: () => buildSnapshot() }; // test hook
 })();

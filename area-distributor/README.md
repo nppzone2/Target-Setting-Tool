@@ -52,6 +52,12 @@ NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + 
 
 Cột growth (M vs M-1, M vs L3M, M vs LY) so sánh Target tổng (gồm CP + Ecom) với Target M-1 và Sale Out đầy đủ. HL/Case lấy từ file Target M-1; SKU không có thì giả định 0,0792 (Strongbow 0,0768).
 
+## Đăng nhập & đồng bộ (RCM / ASM)
+- Máy chủ: Google Sheet + Apps Script (`server/Code.gs`), cài đặt theo `server/HUONG_DAN.md`; link máy chủ ghi ở `assets/config.js`.
+- ADMIN: dùng tool như bình thường, bấm **Phát hành tháng này** để RCM/ASM xem; **Đồng bộ** để kéo Adjust của mọi người về; **Lịch sử Adjust** xem ai sửa gì.
+- RCM: thấy thẻ Target Area và Target Distributor, Adjust cả 2 cấp. ASM: chỉ thẻ Target Distributor của Area phụ trách, Adjust cấp NPP.
+- Bấm **Đồng bộ** chỉ gửi các ô vừa sửa, nên không ghi đè số người khác đã sửa; số sau đồng bộ nằm ở cột Adjust.
+
 ## Xuất Excel
 `Company_Office`, `Area_TongHop`, `Area_ChiTiet`, `Area_Upload` (định dạng Item_Code × Area System/Final/GAP, Final = Target Area tổng), `NPP_TongHop`, `NPP_ChiTiet`, `Thong_tin`.
 

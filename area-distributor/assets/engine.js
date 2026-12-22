@@ -220,33 +220,52 @@
     return out;
   }
 
-  /* ---------- Area → Distributor ---------- */
-  function splitNpp(ctx, areaTargets /* {area\tsku: value} */, coKeys /* ['area\tnpp\tsku'] */) {
-    const out = [];
-    const keys = Object.keys(areaTargets);
-    const t1Keys = Object.keys(ctx.t1);
-    const areaSkus = new Set(keys); (coKeys || []).forEach((k) => { const [a, , s] = k.split('\t'); areaSkus.add(K(a, s)); }); t1Keys.forEach((k) => { const [a, , s] = k.split('\t'); areaSkus.add(K(a, s)); });
+  /* ---------- Area → Distributor ----------
+   * nppPlan: với mỗi Area × SKU, danh sách NPP + trọng số chia (không phụ thuộc số target) – dùng được cho bản phát hành
+   * applyPlan: chia Target Area (đã trừ CP + Ecom) theo plan */
+  function nppPlan(ctx, areaSkus, coKeys) {
+    const plan = []; const t1Keys = Object.keys(ctx.t1); const co = new Set(coKeys || []);
     for (const as of areaSkus) {
-      const [area, sku] = as.split('\t'); const R = Math.round(areaTargets[as] || 0);
+      const [area, sku] = as.split('\t');
       let npps = (ctx.active[area] || []).slice();
       if (!npps.length) npps = [...ctx._sellers(area)].sort();
       const extra = new Set(); t1Keys.forEach((k) => { const [a, n, s] = k.split('\t'); if (a === area && s === sku && ctx.t1[k] > 0 && !npps.includes(n)) extra.add(n); });
-      (coKeys || []).forEach((k) => { const [a, n, s] = k.split('\t'); if (a === area && s === sku && !npps.includes(n)) extra.add(n); });
+      co.forEach((k) => { const [a, n, s] = k.split('\t'); if (a === area && s === sku && !npps.includes(n)) extra.add(n); });
       let w = npps.map((n) => Math.max(0, soSum(ctx, 'base', area, n, sku, ctx.L3M))); let rule = 'SO BQ 3 tháng';
-      if (!(w.reduce((a, b) => a + b, 0) > 0)) { w = npps.map((n) => ctx.t1[K(area, n, sku)] || 0); rule = 'Fallback: tỷ trọng Target M-1'; }
-      if (!(w.reduce((a, b) => a + b, 0) > 0)) {
-        w = npps.map((n) => { let s = 0; for (const k of Object.keys(ctx.agg.base)) { const p = k.split('\t'); if (p[0] === area && p[1] === n && ctx.L3M.includes(+p[3])) s += ctx.agg.base[k]; } return Math.max(0, s); });
+      if (!(w.reduce((x, y) => x + y, 0) > 0)) { w = npps.map((n) => ctx.t1[K(area, n, sku)] || 0); rule = 'Fallback: tỷ trọng Target M-1'; }
+      if (!(w.reduce((x, y) => x + y, 0) > 0)) {
+        w = npps.map((n) => { let t = 0; for (const k of Object.keys(ctx.agg.base)) { const p = k.split('\t'); if (p[0] === area && p[1] === n && ctx.L3M.includes(+p[3])) t += ctx.agg.base[k]; } return Math.max(0, t); });
         rule = 'Fallback: tỷ trọng tổng SO BQ 3 tháng của NPP';
       }
-      const sp = R > 0 ? lrSplit(R, w) : npps.map(() => 0);
-      npps.concat([...extra]).forEach((n, i) => {
-        const v = i < sp.length ? sp[i] : 0; const t1 = ctx.t1[K(area, n, sku)] || 0;
-        const l3 = soSum(ctx, 'all', area, n, sku, ctx.L3M);
-        if (!v && !t1 && !l3 && !(coKeys || []).includes(K(area, n, sku))) return;
-        out.push({ area, npp: n, name: ctx.nppName[n] || n, sku, areaTarget: R, split: v, t1, rule: R > 0 ? rule : 'Target Area = 0' });
+      const list = npps.concat([...extra]).map((n) => {
+        const m = metrics(ctx, area, n, sku);
+        return { npp: n, name: ctx.nppName[n] || n, t1: ctx.t1[K(area, n, sku)] || 0, l3m: m.l3m, ly: m.ly, co: co.has(K(area, n, sku)) };
+      });
+      plan.push({ area, sku, w, rule, npps: list });
+    }
+    return plan;
+  }
+  function applyPlan(plan, areaTargets) {
+    const out = [];
+    for (const p of plan) {
+      const R = Math.round(areaTargets[K(p.area, p.sku)] || 0);
+      const sp = R > 0 ? lrSplit(R, p.w) : p.w.map(() => 0);
+      p.npps.forEach((n, i) => {
+        const v = i < sp.length ? sp[i] : 0;
+        if (!v && !n.t1 && !n.l3m && !n.co) return;
+        out.push({ area: p.area, npp: n.npp, name: n.name, sku: p.sku, areaTarget: R, split: v, t1: n.t1, l3m: n.l3m, ly: n.ly, rule: R > 0 ? p.rule : 'Target Area = 0' });
       });
     }
     return out;
+  }
+  function areaSkuSet(ctx, areaTargets, coKeys) {
+    const set = new Set(Object.keys(areaTargets));
+    (coKeys || []).forEach((k) => { const [a, , s] = k.split('\t'); set.add(K(a, s)); });
+    Object.keys(ctx.t1).forEach((k) => { const [a, , s] = k.split('\t'); set.add(K(a, s)); });
+    return set;
+  }
+  function splitNpp(ctx, areaTargets, coKeys) {
+    return applyPlan(nppPlan(ctx, areaSkuSet(ctx, areaTargets, coKeys), coKeys), areaTargets);
   }
 
   /* comparison metrics for an Area (npp=null) or NPP row */
@@ -275,5 +294,5 @@
   }
   const growth = (a, b) => (b != null && b > 0 ? a / b - 1 : null);
 
-  root.Engine = { parseM1, parseAreaTarget, compactSO, aggregateSO, buildContext, attachSellers, splitArea, splitNpp, metrics, coRef, parseCO, growth, hlOf, lrSplit, nppCode, nextMonth, prevMonth, K };
+  root.Engine = { parseM1, parseAreaTarget, compactSO, aggregateSO, buildContext, attachSellers, splitArea, splitNpp, nppPlan, applyPlan, areaSkuSet, metrics, coRef, parseCO, growth, hlOf, lrSplit, nppCode, nextMonth, prevMonth, K };
 })(typeof window !== 'undefined' ? window : globalThis);

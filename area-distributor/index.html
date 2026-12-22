@@ -8,6 +8,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="assets/style.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="assets/config.js"></script>
 <script src="assets/engine.js"></script>
 </head>
 <body>
@@ -17,7 +18,10 @@
       <h1>Target Setting Tool</h1>
       <p class="sub">Chia Target tháng M xuống Area và Distributor theo tỷ trọng Sale Out 3 tháng gần nhất</p>
     </div>
-    <div class="period" id="period">Chưa có dữ liệu</div>
+    <div class="top-r">
+      <div class="period" id="period">Chưa có dữ liệu</div>
+      <div class="acct" id="acct"><button class="btn light" id="btnLogin">Đăng nhập</button></div>
+    </div>
   </div>
 </header>
 
@@ -27,6 +31,8 @@
     <button class="tab" data-tab="area" role="tab">2. Target Area</button>
     <button class="tab" data-tab="npp" role="tab">3. Target Distributor</button>
     <div class="tab-tools">
+      <label class="vmonth" id="vMonthWrap" hidden>Tháng<select id="vMonth"></select></label>
+      <div class="sync" id="syncWrap" hidden><span class="small" id="syncStat"></span><button class="btn" id="btnSync">Đồng bộ</button></div>
       <div class="seg" id="unit"><button class="on" data-u="case">Case</button><button data-u="hl">HL</button></div>
       <button class="btn" id="btnExport" disabled>Xuất Excel</button>
     </div>
@@ -46,6 +52,16 @@
         <p class="muted small month-note" id="monthNote">M-1, L3M và LY tự tính theo tháng M. Source của mỗi tháng (file, CP/Ecom, Adjust, thiết lập) được lưu trên trình duyệt này.</p>
       </div>
       <div class="tbl-wrap" id="savedWrap" hidden><table id="savedTbl"></table></div>
+      <div class="srv" id="srvAdmin" hidden>
+        <div>
+          <b>Máy chủ (Admin)</b>
+          <p class="muted small" id="srvStat">Phát hành tháng đang mở để RCM/ASM đăng nhập xem và Adjust. Phát hành lại khi đổi số liệu gốc; Adjust trên máy chủ được giữ nguyên.</p>
+        </div>
+        <div class="actions">
+          <button class="btn" id="btnPublish">Phát hành tháng này</button>
+          <button class="btn ghost" id="btnLog">Lịch sử Adjust</button>
+        </div>
+      </div>
     </div>
   <div class="card inputs">
     <div class="sec-head">
@@ -92,6 +108,9 @@
         </label>
         <label>Cột dùng ở file Target Area
           <select id="optAreaKind"><option value="Final_Target">Final_Target</option><option value="System_Target">System_Target</option></select>
+        </label>
+        <label>Link máy chủ (Apps Script)
+          <input type="text" id="optServer" placeholder="https://script.google.com/macros/s/.../exec">
         </label>
         <label>Gộp NPP đã dừng vào NPP nhận (VD: P468&gt;P449)
           <input type="text" id="optMap" value="P468>P449">
@@ -188,6 +207,22 @@
   </section>
 </main>
 
+<div class="modal" id="mLogin" hidden>
+  <form class="mbox" id="fLogin">
+    <h3>Đăng nhập</h3>
+    <p class="muted small">Tài khoản do Admin cấp. RCM xem thẻ Target Area và Target Distributor; ASM xem thẻ Target Distributor của Area phụ trách.</p>
+    <label>Tên đăng nhập<input type="text" id="lgUser" autocomplete="username" required></label>
+    <label>Mật khẩu<input type="password" id="lgPass" autocomplete="current-password" required></label>
+    <p class="small err" id="lgErr"></p>
+    <div class="actions end"><button type="button" class="btn ghost" id="lgCancel">Huỷ</button><button class="btn" id="lgOk">Đăng nhập</button></div>
+  </form>
+</div>
+<div class="modal" id="mLog" hidden>
+  <div class="mbox wide">
+    <div class="tbl-head"><h3>Lịch sử Adjust trên máy chủ</h3><button class="btn ghost sm" id="logClose">Đóng</button></div>
+    <div class="tbl-wrap tall"><table id="logTbl"></table></div>
+  </div>
+</div>
 <footer>Developed by Ta Thi Thu Minh</footer>
 <div class="toast" id="toast" hidden></div>
 <script src="assets/app.js"></script>
