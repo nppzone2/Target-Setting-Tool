@@ -334,7 +334,7 @@
     areas.forEach((a) => {
       const ra = rows.filter((r) => r.area === a); const npps = [...new Set(ra.map((r) => r.npp))];
       npps.forEach((n) => { const o = agg(ra.filter((r) => r.npp === n), NF); per.push({ n, o, g: E.growth(o.tot, o.ly) }); h += line(a, n, o); });
-      if (npps.length > 1) h += line(a, 'Tổng Area', agg(ra, NF), 'sub');
+      h += line(a, 'Tổng Area', agg(ra, NF), 'sub');
     });
     const tot = agg(rows, NF); h += line(F.nA || F.nN || F.nS ? 'Tổng (theo lọc)' : 'Tổng Region', '', tot, 'tot');
     $('#nppSum').innerHTML = h + '</tbody>'; freeze('#nppSum');
