@@ -270,6 +270,7 @@
       .map(([k, v]) => `<div class="gl"><span>${k}</span><b class="${v == null ? '' : v < 0 ? 'dn' : 'up'}">${fp(v)}</b></div>`).join('');
     const d = (o) => { const adj = Math.round(o.adj); return `<div class="adjl">${adj ? `<span class="${adj > 0 ? 'up' : 'dn'}">Adjust ${fs(o.adj)}</span>` : '&nbsp;'}</div>${g(o)}`; };
     const bad = Math.round(total.adjNet || 0) !== 0;
+    el.style.gridTemplateColumns = `minmax(190px, 1.4fr) repeat(${chips.length}, minmax(140px, 1fr))`;
     el.innerHTML = `<div class="tchip main ${bad ? 'bad' : ''}"><div class="n">${label}</div><div class="v">${fn(total.tot)} <span style="font-size:12px;font-weight:500">${S.unit === 'hl' ? 'HL' : 'Case'}</span></div><div class="d"><div class="adjl">${bad ? `Adjust chưa cân: ${fs(total.adjNet)}` : 'Adjust đã cân'}</div>${g(total)}</div></div>` +
       chips.map((c) => `<div class="tchip"><div class="n">${esc(c.name)}</div><div class="v">${fn(c.o.tot)}</div><div class="d">${d(c.o)}</div></div>`).join('');
   }
