@@ -144,3 +144,10 @@ td.adjsum{font-weight:700}
 tr.grp.bad td.adjsum{color:#fff;background:var(--red)}
 @media (max-width:1100px){.files{grid-template-columns:1fr 1fr}}
 @media (max-width:900px){.files{grid-template-columns:1fr}}
+td.frz,th.frz{position:sticky;z-index:2;background:#fff}
+th.frz{z-index:4;background:var(--forest)}
+tr.sub td.frz{background:#F3F6F0} tr.tot td.frz{background:var(--tint)} tr.grp td.frz{background:#F3F6F0} tr.grp.bad td.frz{background:#FDECEC}
+tr.grp.bad td.adjsum.frz{background:var(--red)}
+tr.cur td.frz{background:var(--tint)}
+.frz-last{box-shadow:2px 0 0 var(--line)}
+th.frz-last{box-shadow:2px 0 0 rgba(255,255,255,.35)}
