@@ -491,21 +491,21 @@
 
   /* ---------- export ---------- */
   /* ---------- xuất Excel: Tổng quan + Chi tiết, có công thức, định dạng như web ---------- */
-  const NUMF = '#,##0;-#,##0;"–"', HLF = '#,##0.0;-#,##0.0;"–"', PCTF = '[Color10]+0.0%;[Red]-0.0%;"–"', ADJF = '[Color10]+#,##0;[Red]-#,##0;"–"';
+  const NUMF = '#,##0;-#,##0;', HLF = '#,##0.0;-#,##0.0;', PCTF = '[Color10]+0.0%;[Red]-0.0%;', ADJF = '[Color10]+#,##0;[Red]-#,##0;';
   const BD = { style: 'thin', color: { rgb: 'E1E6DC' } }; const BORDER = { top: BD, bottom: BD, left: BD, right: BD };
   const XS = {
-    head: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Calibri', sz: 11 }, fill: { fgColor: { rgb: '194818' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
-    headKey: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Calibri', sz: 11 }, fill: { fgColor: { rgb: '005B24' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
-    cell: { font: { name: 'Calibri', sz: 11 }, border: BORDER },
-    text: { font: { name: 'Calibri', sz: 11 }, border: BORDER, alignment: { horizontal: 'left' } },
-    bold: { font: { name: 'Calibri', sz: 11, bold: true }, border: BORDER },
-    adj: { font: { name: 'Calibri', sz: 11, color: { rgb: '0000FF' } }, fill: { fgColor: { rgb: 'FFF8E1' } }, border: BORDER },
-    fin: { font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '194818' } }, border: BORDER },
-    co: { font: { name: 'Calibri', sz: 11 }, fill: { fgColor: { rgb: 'F1F7EA' } }, border: BORDER },
-    sub: { font: { name: 'Calibri', sz: 11, bold: true }, fill: { fgColor: { rgb: 'F3F6F0' } }, border: BORDER },
-    tot: { font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: '194818' } }, fill: { fgColor: { rgb: 'EEF6E6' } }, border: BORDER },
-    title: { font: { name: 'Calibri', sz: 14, bold: true, color: { rgb: '005B24' } } },
-    note: { font: { name: 'Calibri', sz: 10, italic: true, color: { rgb: '5F6B5F' } } },
+    head: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Calibri', sz: 10 }, fill: { fgColor: { rgb: '194818' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
+    headKey: { font: { bold: true, color: { rgb: 'FFFFFF' }, name: 'Calibri', sz: 10 }, fill: { fgColor: { rgb: '005B24' } }, alignment: { horizontal: 'center', vertical: 'center', wrapText: true }, border: BORDER },
+    cell: { font: { name: 'Calibri', sz: 10 }, border: BORDER },
+    text: { font: { name: 'Calibri', sz: 10 }, border: BORDER, alignment: { horizontal: 'left' } },
+    bold: { font: { name: 'Calibri', sz: 10, bold: true }, border: BORDER },
+    adj: { font: { name: 'Calibri', sz: 10, color: { rgb: '0000FF' } }, fill: { fgColor: { rgb: 'FFF8E1' } }, border: BORDER },
+    fin: { font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '194818' } }, border: BORDER },
+    co: { font: { name: 'Calibri', sz: 10 }, fill: { fgColor: { rgb: 'F1F7EA' } }, border: BORDER },
+    sub: { font: { name: 'Calibri', sz: 10, bold: true }, fill: { fgColor: { rgb: 'F3F6F0' } }, border: BORDER },
+    tot: { font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '194818' } }, fill: { fgColor: { rgb: 'EEF6E6' } }, border: BORDER },
+    title: { font: { name: 'Calibri', sz: 13, bold: true, color: { rgb: '005B24' } } },
+    note: { font: { name: 'Calibri', sz: 9, italic: true, color: { rgb: '5F6B5F' } } },
   };
   /* dựng sheet: rows là mảng hàng, mỗi ô là giá trị hoặc {v, f, z, s}; opts.head = số dòng tiêu đề trên cùng */
   function sheetOf(rows, widths, startRow) {
@@ -607,7 +607,7 @@
     // kiểm tra Area × SKU: tổng Target GT các NPP phải bằng Target GT Area
     const t = S.nppTargets || {}; const keys = Object.keys(t).filter((k) => t[k]).sort(coll.compare);
     const chk = titleRows('Kiểm tra Target GT NPP theo Area × SKU (Lệch phải bằng 0)');
-    chk.push(hdr(['Area', 'ShortCode', 'Target GT Area', 'Tổng Target GT NPP', 'Lệch', 'Tổng Adjust NPP']));
+    chk.push(hdr(['Area', 'ShortCode', 'Target GT', 'Tổng NPP', 'Lệch', 'Tổng Adjust NPP']));
     keys.forEach((k, i) => { const [a, x] = k.split('\t'); const RR = r0 + i; chk.push([{ v: a, s: XS.text }, { v: x, s: XS.bold }, cN(t[k]), cF(`SUMIFS(${rng('G')},${rng('A')},$A${RR},${rng('D')},$B${RR})`), cF(`D${RR}-C${RR}`, undefined, XS.bold, ADJF), cF(`SUMIFS(${rng('F')},${rng('A')},$A${RR},${rng('D')},$B${RR})`, undefined, XS.cell, ADJF)]); });
     XLSX.utils.book_append_sheet(wb, sheetOf(sum, [12, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 15], H0), 'TongQuan_NPP');
     XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 8, 30, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 9, 15], H0), 'ChiTiet_NPP');
