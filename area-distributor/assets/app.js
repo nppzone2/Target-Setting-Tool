@@ -572,7 +572,7 @@
   function renderAcct() {
     const u = S.user;
     $('#acct').innerHTML = u ? `<span class="who"><b>${esc(u.name)}</b> · ${esc(u.role)}${u.areas && u.areas.length ? ' · ' + esc(u.areas.join(', ')) : ''}</span><button class="btn light" id="btnLogout">Đăng xuất</button>` : '<button class="btn light" id="btnLogin">Đăng nhập</button>';
-    $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#pane-npp .card.source').hidden = S.viewer; $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
+    $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#btnLocal').hidden = !S.adminServer; $('#pane-npp .card.source').hidden = S.viewer; $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
     // thẻ theo vai trò
     const show = { co: !S.viewer, area: !(S.viewer && u.role === 'ASM'), npp: true };
     $$('.tab').forEach((b) => (b.hidden = !show[b.dataset.tab]));
@@ -689,6 +689,20 @@
       let last = null; try { last = +localStorage.getItem('tad_last_month') || null; } catch (e) { /* bỏ qua */ }
       monthNote(); renderSaved(); if (last) await setMonth(last, true); renderSaved();
     }
+    // Admin mở ở máy chưa có file gốc: tự mở bản đã phát hành trên máy chủ
+    let forceLocal = false; try { forceLocal = sessionStorage.getItem('tad_local') === '1'; } catch (e) { /* bỏ qua */ }
+    if (!S.viewer && !forceLocal && !(S.ctx && S.areaRows.length)) {
+      try {
+        const j = await api('months');
+        if (j.months && j.months.length) {
+          S.viewer = true; S.adminServer = true; S.raw = {}; S.areaAdj = {}; S.nppAdj = {}; renderAcct();
+          let lastV = null; try { lastV = +localStorage.getItem('tad_viewer_month') || null; } catch (e) { /* bỏ qua */ }
+          await loadViewerMonths(lastV || S.month);
+          toast('Máy này chưa có file gốc: đang mở bản đã phát hành trên máy chủ');
+          return;
+        }
+      } catch (e) { /* chưa có bản phát hành */ }
+    }
     if (S.viewer) {
       S.raw = {}; S.areaAdj = {}; S.nppAdj = {};
       let last = null; try { last = +localStorage.getItem('tad_viewer_month') || null; } catch (e) { /* bỏ qua */ }
@@ -761,6 +775,7 @@
     finally { $('#lgOk').disabled = false; }
   });
   $('#btnSync').addEventListener('click', () => doSync(false));
+  $('#btnLocal').addEventListener('click', () => { if (S.dirty.size && !confirm(`Còn ${S.dirty.size} thay đổi chưa đồng bộ. Vẫn chuyển?`)) return; try { sessionStorage.setItem('tad_local', '1'); } catch (e) { /* bỏ qua */ } location.reload(); });
   $('#btnPublish').addEventListener('click', doPublish);
   $('#btnLog').addEventListener('click', showLog); $('#logClose').addEventListener('click', () => ($('#mLog').hidden = true));
   $('#vMonth').addEventListener('change', (e) => openViewerMonth(+e.target.value).catch((err) => toast(err.message)));
