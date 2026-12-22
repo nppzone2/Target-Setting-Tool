@@ -318,7 +318,7 @@
   }
   function grpRow(label, rs, F2, cols) {
     const o = agg(rs, F2); const net = rs.reduce((a, r) => a + F2.adj(r), 0); const bad = Math.round(net) !== 0;
-    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td>${cols === 2 ? '' : `<td>${fn(u(rs[0].areaTarget, rs[0].sku))}</td>`}<td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
+    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderAreaDetail() {
     const rows = S.areaRows.filter(fArea); let body = '';
@@ -373,7 +373,7 @@
   }
   function nppRowHtml(r) {
     const k = K(r.area, r.npp, r.sku); const o = { tot: u(nTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
-    return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l" title="${esc(r.name)}">${esc(r.npp)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.areaTarget, r.sku))}</td><td>${fn(u(r.split, r.sku))}</td>
+    return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l" title="${esc(r.name)}">${esc(r.npp)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>
       ${adjInput(k, nAdj(r), k in S.nppAdj, 'NPP')}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td>${fn(u(r.cp, r.sku))}</td><td>${fn(u(r.ecom, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
@@ -384,7 +384,7 @@
       body += rs.map(nppRowHtml).join('');
       body += grpRow(`Tổng ${esc(a)} · ${esc(s)}`, rs, NF, 3);
     }));
-    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Final Area</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="16" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#nppDet');
   }
 
