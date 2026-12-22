@@ -39,7 +39,7 @@
         <div class="ddm" id="exportMenu" hidden>
           <button data-exp="all"><b>Xuất toàn bộ</b><span>Chi tiết + tổng hợp, có công thức</span></button>
           <button data-exp="area" id="expArea"><b>Xuất Area</b><span>Tổng quan theo Area × SKU</span></button>
-          <button data-exp="npp"><b>Xuất Distributor</b><span>Tổng quan theo NPP × SKU</span></button>
+          <button data-exp="npp"><b>Xuất Distributor</b><span>Tổng quan Area + NPP, chi tiết NPP × SKU</span></button>
         </div>
       </div>
     </div>
@@ -130,7 +130,7 @@
           <input type="text" id="optMontSku" value="TSD20>TSD">
         </label>
         <label class="chk2"><span>Sale Out outlet MONT trong tỷ trọng chia</span>
-          <span class="inl"><input type="checkbox" id="optMontBase"> Loại outlet MONT khỏi tỷ trọng (mặc định: giữ như công thức ban đầu)</span>
+          <span class="inl"><input type="checkbox" id="optMontBase" checked> Loại outlet MONT khỏi tỷ trọng (tránh trùng khi cộng MONT)</span>
         </label>
         <label>Gộp NPP đã dừng vào NPP nhận (VD: P468&gt;P449)
           <input type="text" id="optMap" value="P468>P449">

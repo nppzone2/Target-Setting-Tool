@@ -233,6 +233,7 @@
     if (regionT.format === 'area') {
       Object.keys(regionT.byArea).forEach((k) => { const [a, s] = k.split('\t'); regionBySku[s] = (regionBySku[s] || 0) + regionT.byArea[k]; });
     } else Object.assign(regionBySku, regionT.region);
+    let areaTotBase = null;
     const t1Area = {}; Object.keys(ctx.t1).forEach((k) => { const [a, , s] = k.split('\t'); t1Area[K(a, s)] = (t1Area[K(a, s)] || 0) + ctx.t1[k]; });
     const out = [];
     const skus = [...new Set([...Object.keys(regionBySku), ...Object.keys(t1Area).map((k) => k.split('\t')[1])])];
@@ -245,6 +246,10 @@
       let rule = 'SO BQ 3 tháng';
       if (!(w.reduce((x, y) => x + y, 0) > 0)) { w = areas.map((a, i) => (elig[i] ? t1Area[K(a, sku)] || 0 : 0)); rule = 'Fallback: tỷ trọng Target M-1'; }
       if (!(w.reduce((x, y) => x + y, 0) > 0) && regionT.format === 'area') { w = areas.map((a) => regionT.byArea[K(a, sku)] || 0); rule = 'Fallback: giữ số Target input'; }
+      if (!(w.reduce((x, y) => x + y, 0) > 0)) {
+        if (!areaTotBase) { areaTotBase = {}; for (const k of Object.keys(ctx.agg.base)) { const p = k.split('\t'); if (ctx.L3M.includes(+p[3])) areaTotBase[p[0]] = (areaTotBase[p[0]] || 0) + ctx.agg.base[k]; } }
+        w = areas.map((a, i) => (elig[i] ? Math.max(0, areaTotBase[a] || 0) : 0)); rule = 'Fallback: tỷ trọng tổng SO BQ 3 tháng của Area';
+      }
       const sp = R > 0 ? lrSplit(R, w) : areas.map(() => 0);
       areas.forEach((a, i) => {
         const sys = regionT.format === 'area' ? regionT.byArea[K(a, sku)] || 0 : null;

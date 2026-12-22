@@ -452,7 +452,9 @@
     const sc = $('#coDet').parentElement.scrollTop, act = k + '|' + f;
     renderCo(); renderArea(); renderNpp(); scheduleSave();
     $('#coDet').parentElement.scrollTop = sc;
-    const [kk, ff] = act.split('|'); const el = document.querySelector(`#coDet input[data-k="${CSS.escape(kk)}"][data-f="${ff}"]`); if (el) el.focus();
+    const [kk, ff] = act.split('|'); const nf = S.nextFocus; S.nextFocus = null;
+    const el = nf && nf.tbl === '#coDet' ? document.querySelector(`#coDet input[data-k="${CSS.escape(nf.k)}"][data-f="${nf.f}"]`) : document.querySelector(`#coDet input[data-k="${CSS.escape(kk)}"][data-f="${ff}"]`);
+    if (el) { el.focus(); el.select(); }
   }
   function onAdj(ev, level) {
     const inp = ev.target; if (!inp.matches('td.adj input')) return;
@@ -464,7 +466,26 @@
     if (level === 'area') { if (S.viewer || S.src === 'tab') { computeNpp(); renderNpp(); } renderArea(); } else renderNpp();
     window.scrollTo(0, ws); restore(tbl, sc, k);
   }
-  function restore(tbl, sc, k) { $(tbl).parentElement.scrollTop = sc; if (k) { const el = document.querySelector(`${tbl} input[data-k="${CSS.escape(k)}"]`); if (el) el.focus(); } }
+  function restore(tbl, sc, k) {
+    $(tbl).parentElement.scrollTop = sc;
+    const nf = S.nextFocus; S.nextFocus = null;
+    const sel = nf && nf.tbl === tbl ? `${tbl} input[data-k="${CSS.escape(nf.k)}"]${nf.f ? `[data-f="${nf.f}"]` : ''}` : k ? `${tbl} input[data-k="${CSS.escape(k)}"]` : null;
+    const el = sel && document.querySelector(sel); if (el) { el.focus(); el.select(); }
+  }
+  // Enter: sang ô Adjust/CP/Ecom kế tiếp (cùng cột); click vào ô: chọn toàn bộ số
+  function onEnter(e) {
+    if (e.key !== 'Enter' || !e.target.matches('td.adj input')) return;
+    e.preventDefault();
+    const inp = e.target; const tbl = '#' + inp.closest('table').id; const f = inp.dataset.f || '';
+    const list = [...document.querySelectorAll(`${tbl} td.adj input${f ? `[data-f="${f}"]` : ''}`)].filter((x) => !x.disabled);
+    const nx = list[list.indexOf(inp) + (e.shiftKey ? -1 : 1)];
+    S.nextFocus = nx ? { tbl, k: nx.dataset.k, f } : null;
+    inp.blur(); // phát sinh change nếu số đã đổi -> vẽ lại bảng -> restore() đặt con trỏ vào ô kế tiếp
+    setTimeout(() => { if (S.nextFocus && nx && document.body.contains(nx)) { nx.focus(); nx.select(); } S.nextFocus = null; }, 0);
+  }
+  ['#areaDet', '#nppDet', '#coDet'].forEach((t) => $(t).addEventListener('keydown', onEnter));
+  document.addEventListener('focusin', (e) => { if (e.target.matches && e.target.matches('td.adj input')) setTimeout(() => e.target.select(), 0); });
+  document.addEventListener('mouseup', (e) => { if (e.target.matches && e.target.matches('td.adj input')) e.preventDefault(); });
 
   /* ---------- export ---------- */
   /* ---------- xuất Excel: Tổng quan + Chi tiết, có công thức, định dạng như web ---------- */
@@ -589,9 +610,29 @@
     XLSX.utils.book_append_sheet(wb, sheetOf(det, [10, 8, 30, 11, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 9, 15], H0), 'ChiTiet_NPP');
     XLSX.utils.book_append_sheet(wb, sheetOf(chk, [10, 11, 15, 18, 10, 14], H0), 'KiemTra_AreaSKU');
   }
+  /* Tổng quan theo Area dựng từ ChiTiet_NPP (dùng cho file Xuất Distributor) */
+  function areaSumFromNpp(wb) {
+    const H0 = 3, r0 = H0 + 2; const rL = r0 + S.nppRows.length - 1; const rng = (c) => `ChiTiet_NPP!$${c}$${r0}:$${c}$${rL}`;
+    const sum = titleRows('Tổng quan Target theo Area');
+    sum.push(hdr(['Area', 'Target Split', 'Adjust (+/-)', 'Target Final', 'CP', 'Ecom', 'MONT', 'Target Area tổng', 'Target M-1', 'SO BQ 3 tháng', 'SO LY', 'vs M-1', 'vs L3M', 'vs LY', 'Target Area tổng (HL)'], [7]));
+    const map = { B: 'E', C: 'F', D: 'G', E: 'H', F: 'I', G: 'J', H: 'K', I: 'L', J: 'M', K: 'N', O: 'S' };
+    const cols = ['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'];
+    const areas = [...new Set(S.nppRows.map((r) => r.area))];
+    areas.forEach((a, i) => {
+      const R = r0 + i; const row = [{ v: a, s: XS.bold }];
+      cols.forEach((c) => row.push(cF(`SUMIFS(${rng(map[c])},${rng('A')},$A${R})`, undefined, c === 'H' ? XS.bold : c === 'C' ? XS.adj : XS.cell, c === 'C' ? ADJF : NUMF)));
+      row.push(pctF(`H${R}`, `I${R}`), pctF(`H${R}`, `J${R}`), pctF(`H${R}`, `K${R}`), cF(`SUMIFS(${rng('S')},${rng('A')},$A${R})`, undefined, XS.cell, HLF));
+      sum.push(row);
+    });
+    const T = r0 + areas.length; const tr = [{ v: 'Tổng Region', s: XS.tot }];
+    cols.forEach((c) => tr.push(cF(`SUM(${c}${r0}:${c}${T - 1})`, undefined, XS.tot, c === 'C' ? ADJF : NUMF)));
+    tr.push(pctF(`H${T}`, `I${T}`, '', XS.tot), pctF(`H${T}`, `J${T}`, '', XS.tot), pctF(`H${T}`, `K${T}`, '', XS.tot), cF(`SUM(O${r0}:O${T - 1})`, undefined, XS.tot, HLF));
+    sum.push(tr);
+    XLSX.utils.book_append_sheet(wb, sheetOf(sum, [12, 12, 11, 12, 9, 9, 9, 15, 12, 13, 11, 9, 9, 9, 15], H0), 'TongQuan_Area');
+  }
   function exportLevel(level) {
     const wb = XLSX.utils.book_new();
-    if (level === 'area') areaBook(wb); else nppBook(wb);
+    if (level === 'area') areaBook(wb); else { areaSumFromNpp(wb); nppBook(wb); }
     XLSX.writeFile(wb, fileName(level === 'area' ? 'Area' : 'Distributor'));
     toast('Đã xuất file Excel');
   }
@@ -647,7 +688,7 @@
   const dbPut = (rec) => tx('readwrite', (st) => st.put(rec));
   const dbDel = (m) => tx('readwrite', (st) => st.delete(m));
 
-  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, montSku: $('#optMontSku').value, montBase: $('#optMontBase').checked, src: S.src }; }
+  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, montSku: $('#optMontSku').value, montBase2: $('#optMontBase').checked, src: S.src }; }
   function record() {
     const R = S.raw;
     return { month: S.month, savedAt: Date.now(),
@@ -678,7 +719,7 @@
     S.co = (rec && rec.co) || {}; S.areaAdj = (rec && rec.areaAdj) || {}; S.nppAdj = (rec && rec.nppAdj) || {};
     const st = rec && rec.settings;
     if (st) {
-      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku; if (st.montBase != null) $('#optMontBase').checked = !!st.montBase;
+      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku; $('#optMontBase').checked = st.montBase2 != null ? !!st.montBase2 : true;
       S.src = st.src || 'tab'; $$('input[name=src]').forEach((r) => (r.checked = r.value === S.src));
     }
     labelM1(); labelSO();
