@@ -14,7 +14,10 @@ Link: https://nppzone2.github.io/Target-Setting-Tool/area-distributor/
 | CP / Ecom (tuỳ chọn) | Tự nhập hoặc template của tool | `NPP` (hoặc `Distributor_Name`), `ShortCode`, `CP`, `Ecom` |
 | Target Area (tuỳ chọn) | TargetArea Upload | `Item_Code` × `<Area>\nFinal_Target` – nguồn thay thế cho thẻ Target Distributor |
 
-Tháng M = tháng của file Target M-1 + 1. L3M = 3 tháng đủ dữ liệu gần nhất trong file Sale Out (trước tháng M-1). LY = cùng tháng M năm trước.
+## Tháng chia và lưu source theo tháng
+- Chọn **Tháng M** ở thẻ 1. Raw Data (nếu chưa chọn, tool lấy tháng kế tiếp của file Target M-1). M-1 = tháng trước M; L3M = 3 tháng đủ dữ liệu gần nhất trong file Sale Out trước M-1; LY = cùng tháng M năm trước. Tool báo nếu file Target M-1 không đúng tháng M-1.
+- Mỗi tháng tự lưu: các file đã nạp, số CP/Ecom, Adjust Area và NPP, thiết lập. Bảng "Tháng chia Target" liệt kê các tháng đã lưu, bấm **Mở** để quay lại hoặc **Xoá** để xoá.
+- Dữ liệu lưu trong trình duyệt (IndexedDB) của máy đang dùng, không đưa lên GitHub. Đổi máy, đổi trình duyệt hoặc xoá dữ liệu duyệt web thì cần nạp lại file.
 
 ## Luồng chia
 
@@ -24,7 +27,7 @@ Area:  Split + Adjust (+/-) = Target Final;   Target Area tổng = Final + CP + 
 NPP:   Split + Adjust (+/-) = Target Final;   Target NPP tổng  = Final + CP + Ecom của NPP
 ```
 
-**1. Company/Office**: nhập CP và Ecom theo NPP × ShortCode (Case), hoặc nạp file, hoặc điền nhanh theo Sale Out BQ 3 tháng (CP = outlet segment Company/Office, Ecom = outlet có tên chứa Shopee/Lazada).
+**1. Raw Data**: chọn tháng, nạp file và nhập CP và Ecom theo NPP × ShortCode (Case), hoặc nạp file, hoặc điền nhanh theo Sale Out BQ 3 tháng (CP = outlet segment Company/Office, Ecom = outlet có tên chứa Shopee/Lazada).
 
 **2. Target Area**
 - Target Region từng SKU trừ tổng CP + Ecom, phần còn lại chia cho Area theo tỷ trọng Sale Out BQ L3M đã loại segment Company/Office.

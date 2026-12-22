@@ -107,14 +107,19 @@
     const cA = col(h, 'Area_Name'), cS = col(h, 'Seller_Name'), cN = col(h, 'Outlet_Name'), cG = col(h, 'Outlet_Segment'),
       cM = col(h, 'OrderMonth', 'Order_Month', 'Calendar_Month'), cK = col(h, 'ShortCode'), cQ = col(h, 'Quantity');
     if (cM < 0) throw new Error('File Sale Out thiếu cột OrderMonth.');
-    const out = []; const names = {}; const months = new Set();
+    const acc = new Map(); const names = {}; const months = new Set();
     for (let i = h.row + 1; i < aoa.length; i++) {
       const r = aoa[i]; if (!r) continue; const q = num(r[cQ]); if (!q) continue;
       const m = Math.round(num(r[cM])); if (!m) continue; months.add(m);
       const npp = nppCode(r[cS]); if (!names[npp]) names[npp] = String(r[cS] || '').trim();
-      out.push([String(r[cA] || '').trim(), npp, String(r[cK] || '').trim(), m, q,
-        cG >= 0 ? String(r[cG] || '') : '', cN >= 0 ? String(r[cN] || '') : '']);
+      const seg = cG >= 0 ? String(r[cG] || '') : '';
+      // giữ tên outlet chỉ với segment Company/Office (để nhận diện Ecom), các dòng khác gộp lại cho gọn
+      const on = /company|office/i.test(seg) && cN >= 0 ? String(r[cN] || '') : '';
+      const key = [String(r[cA] || '').trim(), npp, String(r[cK] || '').trim(), m, seg, on].join('\u0001');
+      acc.set(key, (acc.get(key) || 0) + q);
     }
+    const out = [];
+    acc.forEach((q, key) => { const p = key.split('\u0001'); out.push([p[0], p[1], p[2], +p[3], q, p[4], p[5]]); });
     return { rows: out, names, months: [...months].sort((a, b) => a - b) };
   }
 
@@ -149,7 +154,7 @@
   }
 
   function buildContext(m1, so, opts) {
-    const M1 = m1.month; const M = nextMonth(M1);
+    const M = opts.M || nextMonth(m1.month); const M1 = prevMonth(M);
     const cand = so.months.filter((m) => m < M1);
     const L3M = cand.slice(-3);
     const LY = M - 100;
@@ -162,7 +167,7 @@
     const t1 = {}; m1.rows.forEach((r) => { const k = K(r.area, r.npp, r.sku); t1[k] = (t1[k] || 0) + r.tcase; });
     const agg = aggregateSO(so, { ...opts, months: [...L3M, LY] });
     const hl = { ...m1.hl };
-    return { M1, M, L3M, LY, hasLY: so.months.includes(LY), areas, active, nppName: { ...so.names, ...nppName }, t1, agg, hl };
+    return { M1, M, fileM1: m1.month, L3M, LY, hasLY: so.months.includes(LY), areas, active, nppName: { ...so.names, ...nppName }, t1, agg, hl };
   }
   const hlOf = (ctx, sku) => (ctx.hl[sku] != null ? ctx.hl[sku] : (/^S/.test(sku) ? 0.0768 : 0.0792));
 
