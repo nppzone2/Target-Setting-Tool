@@ -4,6 +4,8 @@ Chia Target tháng M+1 bottom-up: Sales Out L3M của từng Outlet → Outlet �
 
 Developed by Ta Thi Thu Minh
 
+> Bản chia top-down Region → Area → Distributor (theo Sale Out 3 tháng, có Company/Office CP + Ecom và cột Adjust) nằm ở thư mục [`area-distributor/`](area-distributor/), link: https://nppzone2.github.io/Target-Setting-Tool/area-distributor/
+
 ## File đầu vào
 
 | File | Bắt buộc | Cột chính |

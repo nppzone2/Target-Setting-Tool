@@ -1,0 +1,274 @@
+/* Target Setting Tool – calculation engine (no DOM, no SheetJS).
+ * Inputs are "array of arrays" (first sheet, header:1) as produced by SheetJS.
+ * Developed by Ta Thi Thu Minh
+ */
+(function (root) {
+  'use strict';
+
+  const norm = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toLowerCase();
+  const num = (v) => {
+    if (v == null || v === '') return 0;
+    if (typeof v === 'number') return isFinite(v) ? v : 0;
+    const n = parseFloat(String(v).replace(/,/g, ''));
+    return isFinite(n) ? n : 0;
+  };
+  const nppCode = (name) => String(name == null ? '' : name).split('-')[0].trim();
+  const nextMonth = (m) => { const y = Math.floor(m / 100), mm = m % 100; return mm === 12 ? (y + 1) * 100 + 1 : m + 1; };
+  const prevMonth = (m) => { const y = Math.floor(m / 100), mm = m % 100; return mm === 1 ? (y - 1) * 100 + 12 : m - 1; };
+  const K = (...a) => a.join('\t');
+
+  /* Find header row: first row (within 30) that contains all `need` names. */
+  function findHeader(aoa, need) {
+    for (let i = 0; i < Math.min(aoa.length, 30); i++) {
+      const row = (aoa[i] || []).map(norm);
+      if (need.every((n) => row.includes(norm(n)))) {
+        const idx = {};
+        row.forEach((h, j) => { if (h && !(h in idx)) idx[h] = j; });
+        return { row: i, idx };
+      }
+    }
+    return null;
+  }
+  const col = (h, ...names) => { for (const n of names) { const j = h.idx[norm(n)]; if (j != null) return j; } return -1; };
+
+  /* ---------- Target M-1 (Target Distributor export) ---------- */
+  function parseM1(aoa) {
+    const h = findHeader(aoa, ['Area', 'Distributor_Name', 'ShortCode']);
+    if (!h) throw new Error('Không tìm thấy dòng tiêu đề (Area, Distributor_Name, ShortCode) trong file Target M-1.');
+    const cA = col(h, 'Area'), cD = col(h, 'Distributor_Name'), cS = col(h, 'ShortCode'),
+      cM = col(h, 'calendar_month', 'Calendar_Month'), cC = col(h, 'Target (Case)', 'Target_Case'),
+      cH = col(h, 'Target (Htls)', 'Target_Htls'), cR = col(h, 'Region');
+    if (cC < 0) throw new Error('File Target M-1 thiếu cột "Target (Case)".');
+    const rows = []; const months = new Set(); const hlNum = {}, hlDen = {}; let region = '';
+    for (let i = h.row + 1; i < aoa.length; i++) {
+      const r = aoa[i]; if (!r) continue;
+      const area = String(r[cA] == null ? '' : r[cA]).trim(); const sku = String(r[cS] == null ? '' : r[cS]).trim();
+      if (!area || !sku) continue;
+      const tc = num(r[cC]), th = cH >= 0 ? num(r[cH]) : 0;
+      const m = cM >= 0 ? Math.round(num(r[cM])) : 0; if (m) months.add(m);
+      if (cR >= 0 && !region) region = String(r[cR] || '');
+      rows.push({ area, npp: nppCode(r[cD]), name: String(r[cD] || '').trim(), sku, tcase: tc });
+      if (tc > 0 && th > 0) { hlNum[sku] = (hlNum[sku] || 0) + th; hlDen[sku] = (hlDen[sku] || 0) + tc; }
+    }
+    const hl = {}; Object.keys(hlNum).forEach((s) => { hl[s] = Math.round((hlNum[s] / hlDen[s]) * 1e4) / 1e4; });
+    const month = months.size ? Math.max(...months) : 0;
+    return { rows, month, hl, region };
+  }
+
+  /* ---------- Area-format target file (Item_Code × "<Area>\nSystem_Target/Final_Target") ---------- */
+  function parseAreaTarget(aoa, kind) {
+    // kind: 'System_Target' | 'Final_Target'
+    // 1) wide area format
+    for (let i = 0; i < Math.min(aoa.length, 30); i++) {
+      const row = aoa[i] || []; const hs = row.map((x) => String(x == null ? '' : x));
+      const jSku = hs.findIndex((x) => ['item_code', 'shortcode'].includes(norm(x)));
+      const areaCols = [];
+      hs.forEach((x, j) => {
+        const m = x.replace(/\r/g, '').match(/^(.*?)[\n ]+(System_Target|Final_Target)\s*$/i);
+        if (m) areaCols.push({ j, area: m[1].trim(), kind: m[2] });
+      });
+      if (jSku >= 0 && areaCols.length) {
+        const kinds = new Set(areaCols.map((a) => norm(a.kind)));
+        const use = kinds.has(norm(kind)) ? norm(kind) : [...kinds][0];
+        const cols = areaCols.filter((a) => norm(a.kind) === use);
+        const byArea = {}; const skus = [];
+        for (let r = i + 1; r < aoa.length; r++) {
+          const rr = aoa[r]; if (!rr) continue; const sku = String(rr[jSku] == null ? '' : rr[jSku]).trim(); if (!sku) continue;
+          skus.push(sku);
+          cols.forEach((c) => { byArea[K(c.area, sku)] = (byArea[K(c.area, sku)] || 0) + num(rr[c.j]); });
+        }
+        return { format: 'area', kindUsed: cols[0].kind, areas: [...new Set(cols.map((c) => c.area))], skus: [...new Set(skus)], byArea };
+      }
+    }
+    // 2) long format: (Area,) ShortCode, Target (Case)
+    const h = findHeader(aoa, ['ShortCode']) || findHeader(aoa, ['Item_Code']);
+    if (h) {
+      const cS = col(h, 'ShortCode', 'Item_Code'), cA = col(h, 'Area', 'Area_Name'),
+        cC = col(h, 'Target (Case)', 'Target_Case', 'Target', kind);
+      if (cC >= 0) {
+        const byArea = {}, region = {}; const areas = new Set(), skus = new Set();
+        for (let r = h.row + 1; r < aoa.length; r++) {
+          const rr = aoa[r]; if (!rr) continue; const sku = String(rr[cS] == null ? '' : rr[cS]).trim(); if (!sku) continue;
+          skus.add(sku); const v = num(rr[cC]);
+          if (cA >= 0 && rr[cA]) { const a = String(rr[cA]).trim(); areas.add(a); byArea[K(a, sku)] = (byArea[K(a, sku)] || 0) + v; }
+          region[sku] = (region[sku] || 0) + v;
+        }
+        return cA >= 0 ? { format: 'area', kindUsed: 'Target (Case)', areas: [...areas], skus: [...skus], byArea }
+          : { format: 'region', kindUsed: 'Target (Case)', areas: [], skus: [...skus], region };
+      }
+    }
+    throw new Error('Không nhận diện được định dạng file Target (cần Item_Code × "<Area> System_Target/Final_Target", hoặc ShortCode + Target (Case)).');
+  }
+
+  /* ---------- Sale Out by Segment: keep compact rows, aggregate on demand ---------- */
+  function compactSO(aoa) {
+    const h = findHeader(aoa, ['Area_Name', 'Seller_Name', 'ShortCode', 'Quantity']);
+    if (!h) throw new Error('Không tìm thấy các cột Area_Name, Seller_Name, ShortCode, Quantity trong file Sale Out.');
+    const cA = col(h, 'Area_Name'), cS = col(h, 'Seller_Name'), cN = col(h, 'Outlet_Name'), cG = col(h, 'Outlet_Segment'),
+      cM = col(h, 'OrderMonth', 'Order_Month', 'Calendar_Month'), cK = col(h, 'ShortCode'), cQ = col(h, 'Quantity');
+    if (cM < 0) throw new Error('File Sale Out thiếu cột OrderMonth.');
+    const out = []; const names = {}; const months = new Set();
+    for (let i = h.row + 1; i < aoa.length; i++) {
+      const r = aoa[i]; if (!r) continue; const q = num(r[cQ]); if (!q) continue;
+      const m = Math.round(num(r[cM])); if (!m) continue; months.add(m);
+      const npp = nppCode(r[cS]); if (!names[npp]) names[npp] = String(r[cS] || '').trim();
+      out.push([String(r[cA] || '').trim(), npp, String(r[cK] || '').trim(), m, q,
+        cG >= 0 ? String(r[cG] || '') : '', cN >= 0 ? String(r[cN] || '') : '']);
+    }
+    return { rows: out, names, months: [...months].sort((a, b) => a - b) };
+  }
+
+  /* opts: {segment:'Company / Office', ecomKeywords:['shopee','lazada'], mapping:{P468:'P449'}, months:[...]}
+   * all  = toàn bộ Sale Out
+   * base = Sale Out trừ toàn bộ segment Company/Office (dùng tính tỷ trọng chia)
+   * cp   = Company/Office không phải Ecom; ecom = Company/Office có tên chứa từ khoá Ecom (tham khảo khi nhập) */
+  function aggregateSO(so, opts) {
+    const seg = norm(opts.segment || '').replace(/\s/g, ''); const kws = (opts.ecomKeywords || []).map(norm).filter(Boolean);
+    const want = new Set(opts.months); const map = opts.mapping || {};
+    const all = {}, base = {}, cp = {}, ecom = {};
+    for (const r of so.rows) {
+      if (!want.has(r[3])) continue;
+      const npp = map[r[1]] || r[1]; const key = K(r[0], npp, r[2], r[3]);
+      all[key] = (all[key] || 0) + r[4];
+      const isCO = seg && norm(r[5]).replace(/\s/g, '') === seg;
+      if (!isCO) base[key] = (base[key] || 0) + r[4];
+      else if (kws.some((k) => norm(r[6]).includes(k))) ecom[key] = (ecom[key] || 0) + r[4];
+      else cp[key] = (cp[key] || 0) + r[4];
+    }
+    return { all, base, cp, ecom };
+  }
+
+  /* Largest-remainder integer split of total R by weights w (array). */
+  function lrSplit(R, w) {
+    const tot = w.reduce((a, b) => a + b, 0); if (!(tot > 0) || !(R > 0)) return w.map(() => 0);
+    const raw = w.map((x) => (R * x) / tot); const fl = raw.map(Math.floor);
+    let rem = Math.round(R - fl.reduce((a, b) => a + b, 0));
+    const ord = raw.map((x, i) => [x - fl[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    for (let k = 0; k < ord.length && rem > 0; k++, rem--) fl[ord[k][1]] += 1;
+    return fl;
+  }
+
+  function buildContext(m1, so, opts) {
+    const M1 = m1.month; const M = nextMonth(M1);
+    const cand = so.months.filter((m) => m < M1);
+    const L3M = cand.slice(-3);
+    const LY = M - 100;
+    const areas = [...new Set(m1.rows.map((r) => r.area))];
+    const nppTot = {}; const nppName = {};
+    m1.rows.forEach((r) => { nppTot[K(r.area, r.npp)] = (nppTot[K(r.area, r.npp)] || 0) + r.tcase; nppName[r.npp] = r.name; });
+    const active = {}; areas.forEach((a) => { active[a] = []; });
+    Object.keys(nppTot).forEach((k) => { const [a, n] = k.split('\t'); if (nppTot[k] > 0) active[a].push(n); });
+    Object.keys(active).forEach((a) => active[a].sort());
+    const t1 = {}; m1.rows.forEach((r) => { const k = K(r.area, r.npp, r.sku); t1[k] = (t1[k] || 0) + r.tcase; });
+    const agg = aggregateSO(so, { ...opts, months: [...L3M, LY] });
+    const hl = { ...m1.hl };
+    return { M1, M, L3M, LY, hasLY: so.months.includes(LY), areas, active, nppName: { ...so.names, ...nppName }, t1, agg, hl };
+  }
+  const hlOf = (ctx, sku) => (ctx.hl[sku] != null ? ctx.hl[sku] : (/^S/.test(sku) ? 0.0768 : 0.0792));
+
+  /* sums helpers over area or area+npp */
+  function soSum(ctx, which, area, npp, sku, months) {
+    const src = ctx.agg[which]; let s = 0;
+    const npps = npp ? [npp] : null;
+    for (const m of months) {
+      if (npps) s += src[K(area, npp, sku, m)] || 0;
+      else for (const n of ctx._sellers(area)) s += src[K(area, n, sku, m)] || 0;
+    }
+    return s;
+  }
+  function attachSellers(ctx) {
+    const sel = {};
+    for (const src of [ctx.agg.all, ctx.agg.base, ctx.agg.cp, ctx.agg.ecom]) for (const k of Object.keys(src)) { const [a, n] = k.split('\t'); (sel[a] = sel[a] || new Set()).add(n); }
+    ctx._sellers = (a) => sel[a] || new Set();
+    ctx._skuSet = new Set(); for (const k of Object.keys(ctx.agg.all)) ctx._skuSet.add(k.split('\t')[2]);
+    return ctx;
+  }
+
+  /* ---------- Region → Area ---------- */
+  function splitArea(ctx, regionT, coBySku) {
+    coBySku = coBySku || {};
+    const areas = ctx.areas.slice(); (regionT.areas || []).forEach((a) => { if (!areas.includes(a)) areas.push(a); });
+    const regionBySku = {};
+    if (regionT.format === 'area') {
+      Object.keys(regionT.byArea).forEach((k) => { const [a, s] = k.split('\t'); regionBySku[s] = (regionBySku[s] || 0) + regionT.byArea[k]; });
+    } else Object.assign(regionBySku, regionT.region);
+    const t1Area = {}; Object.keys(ctx.t1).forEach((k) => { const [a, , s] = k.split('\t'); t1Area[K(a, s)] = (t1Area[K(a, s)] || 0) + ctx.t1[k]; });
+    const out = [];
+    const skus = [...new Set([...Object.keys(regionBySku), ...Object.keys(t1Area).map((k) => k.split('\t')[1])])];
+    out.regionBySku = regionBySku;
+    for (const sku of skus) {
+      const RT = Math.round(regionBySku[sku] || 0); const co = Math.round(coBySku[sku] || 0);
+      const R = Math.max(0, RT - co);
+      const elig = areas.map((a) => (regionT.format === 'area' ? (regionT.byArea[K(a, sku)] || 0) > 0 : true));
+      let w = areas.map((a, i) => (elig[i] ? Math.max(0, soSum(ctx, 'base', a, null, sku, ctx.L3M)) : 0));
+      let rule = 'SO BQ 3 tháng';
+      if (!(w.reduce((x, y) => x + y, 0) > 0)) { w = areas.map((a, i) => (elig[i] ? t1Area[K(a, sku)] || 0 : 0)); rule = 'Fallback: tỷ trọng Target M-1'; }
+      if (!(w.reduce((x, y) => x + y, 0) > 0) && regionT.format === 'area') { w = areas.map((a) => regionT.byArea[K(a, sku)] || 0); rule = 'Fallback: giữ số Target input'; }
+      const sp = R > 0 ? lrSplit(R, w) : areas.map(() => 0);
+      areas.forEach((a, i) => {
+        const sys = regionT.format === 'area' ? regionT.byArea[K(a, sku)] || 0 : null;
+        const t1 = t1Area[K(a, sku)] || 0;
+        if (!sp[i] && !t1 && !sys) return;
+        out.push({ area: a, sku, input: sys, split: sp[i], t1, rule: R > 0 ? rule : RT > 0 ? 'Toàn bộ là Company/Office' : 'Target Region = 0' });
+      });
+    }
+    return out;
+  }
+
+  /* ---------- Area → Distributor ---------- */
+  function splitNpp(ctx, areaTargets /* {area\tsku: value} */, coKeys /* ['area\tnpp\tsku'] */) {
+    const out = [];
+    const keys = Object.keys(areaTargets);
+    const t1Keys = Object.keys(ctx.t1);
+    const areaSkus = new Set(keys); (coKeys || []).forEach((k) => { const [a, , s] = k.split('\t'); areaSkus.add(K(a, s)); }); t1Keys.forEach((k) => { const [a, , s] = k.split('\t'); areaSkus.add(K(a, s)); });
+    for (const as of areaSkus) {
+      const [area, sku] = as.split('\t'); const R = Math.round(areaTargets[as] || 0);
+      let npps = (ctx.active[area] || []).slice();
+      if (!npps.length) npps = [...ctx._sellers(area)].sort();
+      const extra = new Set(); t1Keys.forEach((k) => { const [a, n, s] = k.split('\t'); if (a === area && s === sku && ctx.t1[k] > 0 && !npps.includes(n)) extra.add(n); });
+      (coKeys || []).forEach((k) => { const [a, n, s] = k.split('\t'); if (a === area && s === sku && !npps.includes(n)) extra.add(n); });
+      let w = npps.map((n) => Math.max(0, soSum(ctx, 'base', area, n, sku, ctx.L3M))); let rule = 'SO BQ 3 tháng';
+      if (!(w.reduce((a, b) => a + b, 0) > 0)) { w = npps.map((n) => ctx.t1[K(area, n, sku)] || 0); rule = 'Fallback: tỷ trọng Target M-1'; }
+      if (!(w.reduce((a, b) => a + b, 0) > 0)) {
+        w = npps.map((n) => { let s = 0; for (const k of Object.keys(ctx.agg.base)) { const p = k.split('\t'); if (p[0] === area && p[1] === n && ctx.L3M.includes(+p[3])) s += ctx.agg.base[k]; } return Math.max(0, s); });
+        rule = 'Fallback: tỷ trọng tổng SO BQ 3 tháng của NPP';
+      }
+      const sp = R > 0 ? lrSplit(R, w) : npps.map(() => 0);
+      npps.concat([...extra]).forEach((n, i) => {
+        const v = i < sp.length ? sp[i] : 0; const t1 = ctx.t1[K(area, n, sku)] || 0;
+        const l3 = soSum(ctx, 'all', area, n, sku, ctx.L3M);
+        if (!v && !t1 && !l3 && !(coKeys || []).includes(K(area, n, sku))) return;
+        out.push({ area, npp: n, name: ctx.nppName[n] || n, sku, areaTarget: R, split: v, t1, rule: R > 0 ? rule : 'Target Area = 0' });
+      });
+    }
+    return out;
+  }
+
+  /* comparison metrics for an Area (npp=null) or NPP row */
+  function metrics(ctx, area, npp, sku) {
+    const l3 = soSum(ctx, 'all', area, npp, sku, ctx.L3M) / (ctx.L3M.length || 1);
+    const ly = ctx.hasLY ? soSum(ctx, 'all', area, npp, sku, [ctx.LY]) : null;
+    return { l3m: l3, ly };
+  }
+  function coRef(ctx, area, npp, sku) {
+    const d = ctx.L3M.length || 1;
+    return { cp: soSum(ctx, 'cp', area, npp, sku, ctx.L3M) / d, ecom: soSum(ctx, 'ecom', area, npp, sku, ctx.L3M) / d };
+  }
+  /* CP/Ecom input file: (Area), NPP or Distributor_Name, ShortCode, CP, Ecom */
+  function parseCO(aoa) {
+    const h = findHeader(aoa, ['ShortCode', 'CP']) || findHeader(aoa, ['ShortCode', 'Ecom']);
+    if (!h) throw new Error('File Company/Office cần các cột NPP (hoặc Distributor_Name), ShortCode, CP, Ecom.');
+    const cN = col(h, 'NPP', 'Distributor_Name', 'Distributor'), cS = col(h, 'ShortCode'), cC = col(h, 'CP'), cE = col(h, 'Ecom', 'E-com');
+    if (cN < 0) throw new Error('File Company/Office thiếu cột NPP hoặc Distributor_Name.');
+    const out = {};
+    for (let i = h.row + 1; i < aoa.length; i++) {
+      const r = aoa[i]; if (!r || !r[cN] || !r[cS]) continue;
+      const k = K(nppCode(r[cN]), String(r[cS]).trim()); const o = out[k] || (out[k] = { cp: 0, ecom: 0 });
+      o.cp += cC >= 0 ? num(r[cC]) : 0; o.ecom += cE >= 0 ? num(r[cE]) : 0;
+    }
+    return out;
+  }
+  const growth = (a, b) => (b != null && b > 0 ? a / b - 1 : null);
+
+  root.Engine = { parseM1, parseAreaTarget, compactSO, aggregateSO, buildContext, attachSellers, splitArea, splitNpp, metrics, coRef, parseCO, growth, hlOf, lrSplit, nppCode, nextMonth, prevMonth, K };
+})(typeof window !== 'undefined' ? window : globalThis);
