@@ -295,16 +295,16 @@
     const k = K(r.area, r.sku); const o = { tot: u(aTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>
       ${adjInput(k, aAdj(r), k in S.areaAdj)}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td>${fn(u(r.co, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
-      <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}${ruleTd(r)}</tr>`;
+      <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function grpRow(label, rs, F2, cols) {
     const o = agg(rs, F2); const net = rs.reduce((a, r) => a + F2.adj(r), 0); const bad = Math.round(net) !== 0;
-    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td>${cols === 2 ? '' : `<td>${fn(u(rs[0].areaTarget, rs[0].sku))}</td>`}<td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}<td></td></tr>`;
+    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td>${cols === 2 ? '' : `<td>${fn(u(rs[0].areaTarget, rs[0].sku))}</td>`}<td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td>${cols === 2 ? `<td>${fn(o.co)}</td>` : `<td>${fn(o.cp)}</td><td>${fn(o.ecom)}</td>`}<td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderAreaDetail() {
     const rows = S.areaRows.filter(fArea); let body = '';
     skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2); });
-    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th><th class="l">Nguyên tắc</th></tr></thead><tbody>${body || '<tr><td colspan="14" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP + Ecom</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="13" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#areaDet');
   }
 
@@ -346,7 +346,7 @@
     let li = `<li>${per.length} NPP${filtTxt([F.nA, F.nN, F.nS])} nhận Target ${fm(S.ctx.M)}: ${fn(tot.tot)} ${unitName()} (CP ${fn(tot.cp)}, Ecom ${fn(tot.ecom)}), ${fp(E.growth(tot.tot, tot.t1))} so với M-1, ${fp(E.growth(tot.tot, tot.ly))} so với cùng kỳ.</li>`;
     if (v.length > 1) li += `<li>Tăng mạnh nhất so với cùng kỳ: ${esc(v[0].n)} (${fp(v[0].g)}); thấp nhất: ${esc(v[v.length - 1].n)} (${fp(v[v.length - 1].g)}).</li>`;
     const fb = rows.filter((r) => /Fallback/.test(r.rule) && r.split > 0).length;
-    if (fb) li += `<li>${fb} dòng không có Sale Out 3 tháng nên chia theo phương án dự phòng (xem cột Nguyên tắc).</li>`;
+    if (fb) li += `<li>${fb} dòng không có Sale Out 3 tháng nên chia theo phương án dự phòng (Target M-1; chi tiết ở file Excel xuất ra).</li>`;
     li += ch.length ? `<li>Còn ${ch.length} dòng có tổng Adjust ≠ 0, cần cân lại.</li>` : '<li>Tổng NPP đã khớp Target Area.</li>';
     $('#nppConcl').innerHTML = `<h3>Kết luận</h3><ul>${li}</ul>`;
     $('#nppLead').textContent = `Target Final Area (${S.src === 'file' ? 'file ' + (S.raw.areaName || '') + ' trừ CP + Ecom' : 'thẻ Target Area'}) chia cho NPP theo tỷ trọng Sale Out BQ ${fm(S.ctx.L3M[0])}–${fm(S.ctx.L3M[S.ctx.L3M.length - 1])} đã loại Company/Office, sau đó cộng CP + Ecom.`;
@@ -356,7 +356,7 @@
     const k = K(r.area, r.npp, r.sku); const o = { tot: u(nTot(r), r.sku), t1: u(r.t1, r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
     return `<tr data-k="${esc(k)}"><td class="l">${esc(r.area)}</td><td class="l" title="${esc(r.name)}">${esc(r.npp)}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.areaTarget, r.sku))}</td><td>${fn(u(r.split, r.sku))}</td>
       ${adjInput(k, nAdj(r), k in S.nppAdj)}<td class="fin">${fn(u(nFin(r), r.sku))}</td><td>${fn(u(r.cp, r.sku))}</td><td>${fn(u(r.ecom, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
-      <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}${ruleTd(r)}</tr>`;
+      <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderNppDetail() {
     const rows = S.nppRows.filter(fNpp); let body = ''; const order = skuOrder(S.nppRows);
@@ -365,7 +365,7 @@
       body += rs.map(nppRowHtml).join('');
       body += grpRow(`Tổng ${esc(a)} · ${esc(s)}`, rs, NF, 3);
     }));
-    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Final Area</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th><th class="l">Nguyên tắc</th></tr></thead><tbody>${body || '<tr><td colspan="17" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Final Area</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target Final</th><th>CP</th><th>Ecom</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO BQ 3 tháng</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="16" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#nppDet');
   }
 
