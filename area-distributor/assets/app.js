@@ -677,14 +677,18 @@
   }
   function logout(expired) {
     if (!expired && S.dirty.size && !confirm(`Còn ${S.dirty.size} thay đổi chưa đồng bộ. Vẫn đăng xuất?`)) return;
-    const wasViewer = S.viewer; S.user = null; S.token = null; S.viewer = false; S.snap = null; S.dirty.clear(); S.meta = {}; saveSession();
-    if (expired) toast('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại');
-    if (wasViewer) { S.raw = {}; S.co = {}; S.areaAdj = {}; S.nppAdj = {}; S.ctx = null; S.areaRows = []; S.nppRows = []; const last = S.month; S.month = null; if (last) setMonth(last, true); else recompute(); }
-    renderAcct();
+    S.dirty.clear(); S.user = null; S.token = null; saveSession();
+    try { if (expired) sessionStorage.setItem('tad_msg', 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại'); } catch (e) { /* bỏ qua */ }
+    location.reload();
   }
   async function afterLogin() {
     S.viewer = S.user.role !== 'ADMIN';
+    document.body.classList.remove('locked'); $('#mLogin').hidden = true;
     renderAcct();
+    if (!S.viewer && !S.month) {
+      let last = null; try { last = +localStorage.getItem('tad_last_month') || null; } catch (e) { /* bỏ qua */ }
+      monthNote(); renderSaved(); if (last) await setMonth(last, true); renderSaved();
+    }
     if (S.viewer) {
       S.raw = {}; S.areaAdj = {}; S.nppAdj = {};
       let last = null; try { last = +localStorage.getItem('tad_viewer_month') || null; } catch (e) { /* bỏ qua */ }
@@ -738,9 +742,7 @@
   (function init() {
     let last = null; try { last = +localStorage.getItem('tad_last_month') || null; } catch (e) { /* bỏ qua */ }
     monthNote(); renderSaved();
-    let ss = null; try { ss = JSON.parse(localStorage.getItem('tad_session') || 'null'); } catch (e) { /* bỏ qua */ }
-    const viewerSession = ss && ss.user && ss.user.exp > Date.now() && ss.user.role !== 'ADMIN';
-    if (last && !viewerSession) setMonth(last, true).then(renderSaved);
+    void last; // dữ liệu chỉ mở sau khi đăng nhập (xem afterLogin)
   })();
 
   // đăng nhập
@@ -748,7 +750,7 @@
     if (e.target.id === 'btnLogin') { $('#mLogin').hidden = false; $('#lgErr').textContent = ''; $('#lgUser').focus(); }
     if (e.target.id === 'btnLogout') logout(false);
   });
-  $('#lgCancel').addEventListener('click', () => ($('#mLogin').hidden = true));
+  $('#lgCancel').addEventListener('click', () => { if (!document.body.classList.contains('locked')) $('#mLogin').hidden = true; });
   $('#fLogin').addEventListener('submit', async (e) => {
     e.preventDefault(); $('#lgOk').disabled = true; $('#lgErr').textContent = '';
     try {
@@ -768,6 +770,8 @@
     try { $('#optServer').value = localStorage.getItem('tad_server') || ''; } catch (e) { /* bỏ qua */ }
     let ss = null; try { ss = JSON.parse(localStorage.getItem('tad_session') || 'null'); } catch (e) { /* bỏ qua */ }
     if (ss && ss.user && ss.user.exp > Date.now()) { S.token = ss.token; S.user = ss.user; setTimeout(() => afterLogin().catch((e) => toast(e.message)), 0); }
+    else { document.body.classList.add('locked'); $('#mLogin').hidden = false; setTimeout(() => $('#lgUser').focus(), 50); }
+    try { const m = sessionStorage.getItem('tad_msg'); if (m) { $('#lgErr').textContent = m; sessionStorage.removeItem('tad_msg'); } } catch (e) { /* bỏ qua */ }
     renderAcct();
   })();
 

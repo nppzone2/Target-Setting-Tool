@@ -170,3 +170,9 @@ th.frz-last{box-shadow:2px 0 0 rgba(255,255,255,.35)}
 .mbox .err{color:var(--red);min-height:16px;margin:0}
 .actions.end{justify-content:flex-end}
 td.adj input[data-by]{border-style:dashed}
+body.locked main,body.locked footer,body.locked .top-r{display:none}
+body.locked .modal#mLogin{position:static;background:none;min-height:calc(100vh - 120px);align-items:flex-start;padding-top:48px}
+body.locked #mLogin .mbox{border:1px solid var(--line);box-shadow:0 1px 3px rgba(0,0,0,.04)}
+body.locked #lgCancel{display:none}
+.gate-foot{display:none;text-align:center;margin:4px 0 0}
+body.locked .gate-foot{display:block}
