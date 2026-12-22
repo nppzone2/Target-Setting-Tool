@@ -318,7 +318,7 @@
   }
   function coRef(ctx, area, npp, sku) {
     const d = ctx.L3M.length || 1;
-    return { cp: soSum(ctx, 'cp', area, npp, sku, ctx.L3M) / d, ecom: soSum(ctx, 'ecom', area, npp, sku, ctx.L3M) / d };
+    return { cp: soSum(ctx, 'cp', area, npp, sku, ctx.L3M) / d, ecom: soSum(ctx, 'ecom', area, npp, sku, ctx.L3M) / d, mont: soSum(ctx, 'mont', area, npp, sku, ctx.L3M) / d };
   }
   /* CP/Ecom input file: (Area), NPP or Distributor_Name, ShortCode, CP, Ecom */
   function parseCO(aoa) {

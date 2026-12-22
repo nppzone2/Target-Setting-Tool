@@ -217,3 +217,9 @@ body.locked .gate-foot{display:block}
 @media (max-width:1250px){.files{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:900px){.files{grid-template-columns:1fr}}
 .set-grid .chk2 .inl{display:flex;gap:6px;align-items:flex-start;color:var(--text)}
+/* nhóm cột MONT / Ecom / CP */
+td.coc{background:#F1F7EA}
+th.coh{background:#2F6A2D}
+tr.sub td.coc,tr.grp td.coc{background:#E6F0DC}
+tr.tot td.coc{background:#DCEBCF}
+tr.grp.bad td.coc{background:#F7E3E3}

@@ -136,7 +136,7 @@
           <input type="text" id="optMap" value="P468>P449">
         </label>
       </div>
-      <p class="muted small">Luồng chia: Target Region − (CP + Ecom) → chia Area → chia NPP theo Sale Out BQ 3 tháng đã loại segment Company/Office → cộng CP + Ecom vào NPP được chỉ định. Các cột growth so sánh trên Target tổng (đã gồm CP + Ecom) với Sale Out đầy đủ.</p>
+      <p class="muted small">Luồng chia: Target Region − (MONT + Ecom + CP) → chia Area → chia NPP theo Sale Out L3M đã loại segment Company/Office → cộng CP + Ecom vào NPP được chỉ định. Các cột growth so sánh trên Target tổng (đã gồm CP + Ecom) với Sale Out đầy đủ.</p>
     </details>
   </div>
     <div class="sec-head co-head"><h2>Company/Office (CP + Ecom) và MONT</h2></div>
@@ -154,13 +154,13 @@
         </div>
       </div>
       <div class="actions">
-        <button class="btn ghost" id="coFill">Điền theo SO BQ 3 tháng</button>
+        <button class="btn ghost" id="coFill">Điền CP/Ecom theo SO L3M</button>
         <button class="btn ghost" id="coClear">Xoá số đã nhập</button>
         <button class="btn ghost" id="coTpl">Tải template</button>
         <label class="btn ghost file-btn">Nạp file CP/Ecom<input type="file" accept=".xlsx,.xls,.csv" id="fCO"></label>
         <span class="muted small" id="sCO"></span>
       </div>
-      <p class="muted small">Cột SO BQ 3 tháng chỉ để tham khảo: CP = outlet segment Company/Office, Ecom = outlet có tên chứa từ khoá Ecom. File nạp vào cần các cột NPP (hoặc Distributor_Name), ShortCode, CP, Ecom.</p>
+      <p class="muted small">Các cột L3M chỉ để tham khảo (Sale Out bình quân 3 tháng): MONT = outlet trong file MONT, Ecom = outlet có tên chứa từ khoá Ecom, CP = outlet segment Company/Office còn lại. File nạp vào cần các cột NPP (hoặc Distributor_Name), ShortCode, CP, Ecom.</p>
       <div class="tbl-wrap tall"><table id="coDet"></table></div>
     </div>
   </section>
