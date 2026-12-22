@@ -189,3 +189,7 @@ body.locked .gate-foot{display:block}
   .sync{width:100%;justify-content:space-between}
   .tchip{min-width:140px}
 }
+/* thanh Total Target trải đều hết chiều ngang */
+.tchip{flex:1 1 0;min-width:140px}
+.tchip.main{flex:1.4 1 0;min-width:190px}
+@media (max-width:520px){.tchip{flex:0 0 auto;min-width:150px}.tchip.main{min-width:190px}}
