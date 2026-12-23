@@ -735,7 +735,7 @@
     if (!load) { scheduleSave(); return Promise.resolve(); }
     S.loading = true; const nppKeep = S.nppAdj, areaKeep = S.areaAdj;
     return dbGet(m).catch(() => null).then((rec) => {
-      applyRecord(rec); S.loading = false;
+      applyRecord(rec); S.loading = false; S.recSavedAt = rec ? rec.savedAt : 0;
       // recompute giữ Adjust đã lưu
       recompute(); S.areaAdj = rec ? rec.areaAdj || {} : {}; S.nppAdj = rec ? rec.nppAdj || {} : {};
       computeArea(); computeNpp(); renderAll(); void nppKeep; void areaKeep;
@@ -776,7 +776,7 @@
   function renderAcct() {
     const u = S.user;
     $('#acct').innerHTML = u ? `<span class="who"><b>${esc(u.name)}</b> · ${esc(u.role)}${u.areas && u.areas.length ? ' · ' + esc(u.areas.join(', ')) : ''}</span><button class="btn light" id="btnLogout">Đăng xuất</button>` : '<button class="btn light" id="btnLogin">Đăng nhập</button>';
-    $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#btnLocal').hidden = true;
+    $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#btnLocal').hidden = !(S.adminServer && S.hasLocal);
     if (S.adminServer) $('#saveStatus').textContent = 'Máy này chưa có file gốc: thẻ Target Area / Distributor đang hiển thị bản đã phát hành trên máy chủ. Nạp file bên dưới để tính lại trên máy này.'; $('#srcCard').hidden = !(u && u.role === 'ADMIN' && !S.viewer); $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
     // thẻ theo vai trò
     const show = { co: !S.viewer || S.adminServer, area: !(S.viewer && u.role === 'ASM'), npp: true };
@@ -788,6 +788,7 @@
     const el = $('#syncStat'); if (!el) return; const n = S.dirty.size;
     el.className = 'small' + (n ? ' warn' : ' muted');
     el.textContent = n ? `${n} thay đổi chưa đồng bộ` : S.lastSync ? `Đã đồng bộ ${new Date(S.lastSync).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}` : '';
+    if (S.viewer && S.pubAt) { el.textContent += (el.textContent ? ' · ' : '') + 'Bản phát hành ' + (() => { const d = new Date(S.pubAt), z = (x) => String(x).padStart(2, '0'); return `${z(d.getHours())}:${z(d.getMinutes())} ${z(d.getDate())}/${z(d.getMonth() + 1)}`; })(); el.title = 'Thời điểm Admin phát hành bản đang xem'; }
   }
   function applyServerAdjust(list) {
     S.areaAdj = {}; S.nppAdj = {}; S.meta = {};
@@ -838,6 +839,7 @@
     try {
       const snap = buildSnapshot();
       await api('publish', { month: S.month, snapshot: snap });
+      try { localStorage.setItem('tad_mypub_' + S.month, String(Date.now())); } catch (e) { /* bỏ qua */ }
       // đẩy Adjust đang có ở máy này mà máy chủ chưa có
       const cur = await api('get', { month: S.month }); const has = new Set(cur.adjust.map((a) => a.level + '|' + (a.level === 'AREA' ? K(a.area, a.sku) : K(a.area, a.npp, a.sku))));
       Object.keys(S.areaAdj).forEach((k) => { if (!has.has('AREA|' + k)) S.dirty.add('AREA|' + k); });
@@ -908,7 +910,7 @@
     if (S.dirty.size && !confirm(`Còn ${S.dirty.size} thay đổi chưa đồng bộ. Bỏ qua và mở tháng khác?`)) { $('#vMonth').value = String(S.vMonth); return; }
     toast('Đang tải số tháng ' + fm(m) + '…');
     const j = await api('get', { month: m });
-    S.vMonth = m; S.snap = j.snapshot; S.dirty.clear(); applyServerAdjust(j.adjust); S.lastSync = Date.now();
+    S.vMonth = m; S.pubAt = j.publishedAt ? new Date(j.publishedAt).getTime() : 0; S.snap = j.snapshot; S.dirty.clear(); applyServerAdjust(j.adjust); S.lastSync = Date.now();
     try { localStorage.setItem('tad_viewer_month', String(m)); } catch (e) { /* bỏ qua */ }
     viewerCompute(); syncStatus();
   }
@@ -936,15 +938,24 @@
     }
     // Admin mở ở máy chưa có file gốc: tự mở bản đã phát hành trên máy chủ
     let forceLocal = false; try { forceLocal = sessionStorage.getItem('tad_local') === '1'; } catch (e) { /* bỏ qua */ }
-    if (!S.viewer && !forceLocal && !(S.ctx && S.areaRows.length)) {
+    let newer = null;
+    if (!S.viewer && !forceLocal && S.ctx && S.areaRows.length && S.month) {
+      try {
+        const j0 = await api('months'); const e0 = (j0.months || []).find((x) => x.month === S.month);
+        let mine = 0; try { mine = +localStorage.getItem('tad_mypub_' + S.month) || 0; } catch (e) { /* bỏ qua */ }
+        if (e0 && e0.at && new Date(e0.at).getTime() > Math.max(S.recSavedAt || 0, mine) + 2 * 60000) newer = e0;
+      } catch (e) { /* bỏ qua */ }
+    }
+    if (!S.viewer && !forceLocal && (newer || !(S.ctx && S.areaRows.length))) {
       try {
         const j = await api('months');
         if (j.months && j.months.length) {
+          S.hasLocal = !!newer;
           S.viewer = true; S.adminServer = true; S.raw = {}; S.areaAdj = {}; S.nppAdj = {}; renderAcct();
           let lastV = null; try { lastV = +localStorage.getItem('tad_viewer_month') || null; } catch (e) { /* bỏ qua */ }
           await loadViewerMonths(lastV || S.month);
           renderAcct(); const ta = $('.tab[data-tab=area]'); if (ta) ta.click();
-          toast('Máy này chưa có file gốc: đang mở bản đã phát hành trên máy chủ');
+          toast(newer ? 'Máy chủ có bản phát hành mới hơn dữ liệu trên máy này: đang mở bản phát hành' : 'Máy này chưa có file gốc: đang mở bản đã phát hành trên máy chủ');
           return;
         }
       } catch (e) { /* chưa có bản phát hành */ }
@@ -957,6 +968,18 @@
       try { const j = await api('get', { month: S.month }); applyServerAdjust(j.adjust); computeNpp(); renderAll(); S.lastSync = Date.now(); syncStatus(); } catch (e) { /* tháng chưa phát hành: giữ số trên máy */ }
     }
   }
+
+  async function checkNewPublish() {
+    if (!S.user || !S.viewer || !S.vMonth || document.hidden) return;
+    try {
+      const j = await api('months'); const e = (j.months || []).find((x) => x.month === S.vMonth);
+      if (!e || !e.at || new Date(e.at).getTime() <= (S.pubAt || 0) + 1000) return;
+      if (S.dirty.size) return toast('Admin vừa phát hành bản mới. Bấm Đồng bộ để lưu thay đổi, rồi tải lại trang để xem bản mới');
+      await openViewerMonth(S.vMonth); toast('Đã tải bản phát hành mới của Admin');
+    } catch (e) { /* bỏ qua */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewPublish(); });
+  setInterval(checkNewPublish, 5 * 60000);
 
   /* ---------- wiring ---------- */
   bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO');
