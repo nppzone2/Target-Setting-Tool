@@ -233,3 +233,4 @@ tr.grp.bad td.coc{background:#F7E3E3}
 .switch input:checked + .knob{background:var(--growth)}
 .switch input:checked + .knob::before{transform:translateX(18px)}
 .switch input:focus-visible + .knob{outline:2px solid var(--prod);outline-offset:2px}
+.switch input:disabled + .knob{opacity:.55;cursor:not-allowed}
