@@ -115,7 +115,7 @@ function months_(user) {
 function scopeSnap_(user, s) {
   if (user.role !== 'ASM') return s;
   const ok = (r) => user.areas.indexOf(r.area) >= 0;
-  return Object.assign({}, s, { areaRows: (s.areaRows || []).filter(ok), plan: (s.plan || []).filter(ok), co: (s.co || []).filter(ok), areas: (s.areas || []).filter((a) => user.areas.indexOf(a) >= 0) });
+  return Object.assign({}, s, { areaRows: (s.areaRows || []).filter(ok), plan: (s.plan || []).filter(ok), co: (s.co || []).filter(ok), areaFile: s.areaFile ? Object.keys(s.areaFile).filter((k) => user.areas.indexOf(k.split('\t')[0]) >= 0).reduce((o, k) => { o[k] = s.areaFile[k]; return o; }, {}) : s.areaFile, areas: (s.areas || []).filter((a) => user.areas.indexOf(a) >= 0) });
 }
 function adjRows_(month) {
   return sheet_(SH.adj).getDataRange().getValues().slice(1).filter((r) => Number(r[0]) === month)

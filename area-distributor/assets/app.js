@@ -192,7 +192,11 @@
   const nTot = (r) => nFin(r) + r.cp + r.ecom + (r.mont || 0);
 
   function areaTargetsForNpp() {
-    if (S.viewer && S.snap && S.snap.areaFile) return Object.assign({}, S.snap.areaFile);
+    if (S.viewer && S.snap && S.snap.areaFile) {
+      // máy chủ trả areaFile của cả Region: chỉ giữ các Area thuộc phạm vi tài khoản
+      const ok = new Set((S.snap.plan || []).map((p) => p.area)); const t = {};
+      Object.keys(S.snap.areaFile).forEach((k) => { if (ok.has(k.split('\t')[0])) t[k] = S.snap.areaFile[k]; }); return t;
+    }
     if (S.src === 'file' && !S.viewer) {
       if (!S.raw.areaExt) return null; const coA = coByAreaSku(); const t = {};
       Object.keys(S.raw.areaExt.byArea).forEach((k) => { t[k] = Math.max(0, Math.round(S.raw.areaExt.byArea[k]) - (coA[k] || 0)); });
