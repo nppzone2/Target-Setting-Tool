@@ -293,10 +293,32 @@
   const filtTxt = (parts) => { const p = parts.filter(Boolean); return p.length ? ' · Lọc: ' + p.map(esc).join(', ') : ''; };
   function skuOrder(rows) { const w = {}; rows.forEach((r) => { w[r.sku] = (w[r.sku] || 0) + (r.split || 0) + (r.t1 || 0); }); return [...new Set(rows.map((r) => r.sku))].sort((x, y) => (w[y] - w[x]) || coll.compare(x, y)); }
 
+
+  /* ---------- sắp xếp bảng chi tiết khi bấm tiêu đề ---------- */
+  const SORTK = ['split', 'adj', 'fin', 'mont', 'ecom', 'cp', 'tot', 't1', 'l3m', 'ly', 'g1', 'gL', 'gY'];
+  function sumO(rs, F2) {
+    const o = { split: 0, adj: 0, fin: 0, mont: 0, ecom: 0, cp: 0, tot: 0, t1: 0, l3m: 0, ly: 0 };
+    rs.forEach((r) => { const f = (v) => u(v || 0, r.sku); o.split += f(r.split); o.adj += f(F2.adj(r)); o.fin += f(F2.fin(r)); o.mont += f(r.mont); o.ecom += f(r.ecom); o.cp += f(r.cp); o.tot += f(F2.tot(r)); o.t1 += f(r.t1); o.l3m += f(r.l3m); o.ly += f(r.ly); });
+    o.g1 = E.growth(o.tot, o.t1); o.gL = E.growth(o.tot, o.l3m); o.gY = E.growth(o.tot, o.ly); return o;
+  }
+  const sortVal = (rs, F2, k) => { const v = sumO(rs, F2)[k]; return v == null ? -Infinity : v; };
+  function sortBy(arr, key, dir) { return arr.map((x, i) => [x, key(x), i]).sort((a, b) => (typeof a[1] === 'string' ? coll.compare(a[1], b[1]) : a[1] - b[1]) * dir || a[2] - b[2]).map((x) => x[0]); }
+  function sortHead(cols, st) {
+    return cols.map(([label, k, cls]) => { const on = st && st.k === k; return `<th class="${cls || ''} sortable${on ? ' sorted' : ''}" data-sk="${k}" title="Bấm để sắp xếp">${label}<span class="sar">${on ? (st.d > 0 ? '▲' : '▼') : '↕'}</span></th>`; }).join('');
+  }
+  function onSortClick(tbl, stKey, render) {
+    $(tbl).addEventListener('click', (e) => {
+      const th = e.target.closest('th[data-sk]'); if (!th) return;
+      const k = th.dataset.sk; const st = S[stKey];
+      S[stKey] = !st || st.k !== k ? { k, d: SORTK.includes(k) ? -1 : 1 } : st.d === (SORTK.includes(k) ? -1 : 1) ? { k, d: -st.d } : null;
+      render();
+    });
+  }
+
   /* cố định các cột bên trái đến hết cột "Target GT" khi cuộn ngang */
   function freeze(sel) {
     const t = $(sel); if (!t || !t.tHead) return;
-    const ths = [...t.tHead.rows[0].cells]; const idx = ths.findIndex((c) => c.textContent.trim() === 'Target GT');
+    const ths = [...t.tHead.rows[0].cells]; const idx = ths.findIndex((c) => (c.dataset.sk === 'fin') || c.textContent.trim() === 'Target GT');
     if (idx < 0 || !t.offsetParent) return;
     const wrapW = t.parentElement.clientWidth; const off = [0];
     ths.forEach((c, i) => (off[i + 1] = off[i] + c.offsetWidth));
@@ -376,9 +398,16 @@
     return `<tr class="grp ${bad ? 'bad' : warn ? 'warn' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : warn ? ' · Lệch nhỏ' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td><td class="coc">${fn(o.mont)}</td><td class="coc">${fn(o.ecom)}</td><td class="coc">${fn(o.cp)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderAreaDetail() {
-    const rows = S.areaRows.filter(fArea); let body = '';
-    skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2, AREA_TOL); });
-    $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+    const rows = S.areaRows.filter(fArea); let body = ''; const st = S.sortA;
+    let skus = skuOrder(rows);
+    if (st && st.k === 'sku') skus = sortBy(skus, (x) => x, st.d);
+    else if (st && st.k !== 'area') skus = sortBy(skus, (x) => sortVal(rows.filter((r) => r.sku === x), AF, st.k), st.d);
+    skus.forEach((s) => {
+      let rs = rows.filter((r) => r.sku === s);
+      if (st && st.k === 'area') rs = sortBy(rs, (r) => r.area, st.d); else if (st && st.k !== 'sku') rs = sortBy(rs, (r) => sortVal([r], AF, st.k), st.d);
+      body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2, AREA_TOL);
+    });
+    $('#areaDet').innerHTML = `<thead><tr>${sortHead([['Area', 'area', 'l'], ['ShortCode', 'sku', 'l'], ['Target Split', 'split'], ['Adjust (+/-)', 'adj'], ['Target GT', 'fin'], ['MONT', 'mont', 'coh'], ['Ecom', 'ecom', 'coh'], ['CP', 'cp', 'coh'], ['Target Area tổng', 'tot', 'grp'], ['Target M-1', 't1'], ['SO L3M', 'l3m'], ['SO LY', 'ly'], ['M vs M-1', 'g1'], ['M vs L3M', 'gL'], ['M vs LY', 'gY']], st)}</tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#areaDet');
   }
 
@@ -439,13 +468,20 @@
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderNppDetail() {
-    const rows = S.nppRows.filter(fNpp); let body = ''; const order = skuOrder(S.nppRows);
-    [...new Set(rows.map((r) => r.area))].forEach((a) => order.forEach((s) => {
-      const rs = rows.filter((r) => r.area === a && r.sku === s); if (!rs.length) return;
+    const rows = S.nppRows.filter(fNpp); let body = ''; const order = skuOrder(S.nppRows); const st = S.sortN;
+    let areas = [...new Set(rows.map((r) => r.area))]; if (st && st.k === 'area') areas = sortBy(areas, (x) => x, st.d);
+    areas.forEach((a) => {
+      const ra = rows.filter((r) => r.area === a); let skus = order.filter((s) => ra.some((r) => r.sku === s));
+      if (st && st.k === 'sku') skus = sortBy(skus, (x) => x, st.d);
+      else if (st && SORTK.includes(st.k)) skus = sortBy(skus, (x) => sortVal(ra.filter((r) => r.sku === x), NF, st.k), st.d);
+      skus.forEach((s) => {
+      let rs = ra.filter((r) => r.sku === s); if (!rs.length) return;
+      if (st && st.k === 'npp') rs = sortBy(rs, (r) => r.npp, st.d); else if (st && SORTK.includes(st.k)) rs = sortBy(rs, (r) => sortVal([r], NF, st.k), st.d);
       body += rs.map(nppRowHtml).join('');
       body += grpRow(`Tổng ${esc(a)} · ${esc(s)}`, rs, NF, 3);
-    }));
-    $('#nppDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target NPP tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="16" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
+      });
+    });
+    $('#nppDet').innerHTML = `<thead><tr>${sortHead([['Area', 'area', 'l'], ['NPP', 'npp', 'l'], ['ShortCode', 'sku', 'l'], ['Target Split', 'split'], ['Adjust (+/-)', 'adj'], ['Target GT', 'fin'], ['MONT', 'mont', 'coh'], ['Ecom', 'ecom', 'coh'], ['CP', 'cp', 'coh'], ['Target NPP tổng', 'tot', 'grp'], ['Target M-1', 't1'], ['SO L3M', 'l3m'], ['SO LY', 'ly'], ['M vs M-1', 'g1'], ['M vs L3M', 'gL'], ['M vs LY', 'gY']], st)}</tr></thead><tbody>${body || '<tr><td colspan="16" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#nppDet');
   }
 
@@ -994,6 +1030,9 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewPublish(); });
   setInterval(checkNewPublish, 5 * 60000);
+
+  onSortClick('#areaDet', 'sortA', renderAreaDetail);
+  onSortClick('#nppDet', 'sortN', renderNppDetail);
 
   /* ---------- wiring ---------- */
   bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO');

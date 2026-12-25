@@ -242,3 +242,8 @@ tr.grp.warn td.coc{background:#F7EFD0}
 .tchip.main.warn{background:#F2A900;border-color:#F2A900;color:#1A1A1A}
 .tchip.main.warn .n,.tchip.main.warn .d,.tchip.main.warn .v{color:#1A1A1A}
 .tchip.main.warn *{color:#1A1A1A !important}
+/* sắp xếp theo tiêu đề */
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+th.sortable .sar{display:inline-block;margin-left:4px;font-size:10px;opacity:.45}
+th.sortable.sorted .sar{opacity:1;color:#BFE3A5}
+th.sortable:hover .sar{opacity:.9}
