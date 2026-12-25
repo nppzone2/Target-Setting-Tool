@@ -318,14 +318,15 @@
     const g = (o) => [['vs M-1', E.growth(o.tot, o.t1)], ['vs L3M', E.growth(o.tot, o.l3m)], ['vs LY', E.growth(o.tot, o.ly)]]
       .map(([k, v]) => `<div class="gl"><span>${k}</span><b class="${v == null ? '' : v < 0 ? 'dn' : 'up'}">${fp(v)}</b></div>`).join('');
     const d = (o) => { const adj = Math.round(o.adj); return `<div class="adjl">${adj ? `<span class="${adj > 0 ? 'up' : 'dn'}">Adjust ${fs(o.adj)}</span>` : '&nbsp;'}</div>${g(o)}`; };
-    const bad = Math.round(total.adjNet || 0) !== 0;
+    const st = total.state || (Math.round(total.adjNet || 0) !== 0 ? 'bad' : 'ok'); const bad = st === 'bad'; const warn = st === 'warn';
     el.style.gridTemplateColumns = `repeat(${chips.length + 1}, minmax(140px, 1fr))`;
-    el.innerHTML = `<div class="tchip main ${bad ? 'bad' : ''}"><div class="n">Total Target</div><div class="v">${fn(total.tot)}</div><div class="d"><div class="adjl">${bad ? `Adjust chưa cân: ${fs(total.adjNet)}` : 'Adjust đã cân'}</div>${g(total)}</div></div>` +
+    el.innerHTML = `<div class="tchip main ${bad ? 'bad' : warn ? 'warn' : ''}"><div class="n">Total Target</div><div class="v">${fn(total.tot)}</div><div class="d"><div class="adjl">${bad ? `Adjust chưa cân: ${fs(total.adjNet)}` : warn ? `Lệch nhỏ: ${fs(total.adjNet)}` : 'Adjust đã cân'}</div>${g(total)}</div></div>` +
       chips.map((c) => `<div class="tchip"><div class="n">${esc(c.name)}</div><div class="v">${fn(c.o.tot)}</div><div class="d">${d(c.o)}</div></div>`).join('');
   }
 
   /* ---------- AREA render ---------- */
   const AF = { adj: aAdj, fin: aFin, tot: aTot };
+  const AREA_TOL = 5; // lệch tổng Adjust ≤ ±5 case/SKU ở thẻ Area: chỉ cảnh báo vàng
   function areaChecks() {
     if (S.viewer && S.user && S.user.role === 'ASM') return [];
     const reg = regionSkus(); const co = coBySku(); const fin = {};
@@ -341,6 +342,7 @@
     // total strip: chips theo Area (áp lọc SKU), tổng Region
     const rS = S.areaRows.filter((r) => !F.aS || r.sku === F.aS);
     const totAll = agg(rS, AF); totAll.adjNet = rS.reduce((a, r) => a + aAdj(r), 0);
+    { const c0 = areaChecks().filter((c) => !F.aS || c.sku === F.aS); totAll.state = c0.some((c) => Math.abs(c.fin - c.target) > AREA_TOL) ? 'bad' : c0.length ? 'warn' : Math.round(totAll.adjNet) ? 'bad' : 'ok'; }
     totStrip($('#areaTot'), [...new Set(rS.map((r) => r.area))].map((a) => ({ name: a, o: agg(rS.filter((r) => r.area === a), AF) })), totAll, `Total Target ${fm(S.ctx.M)}${F.aS ? ' · ' + esc(F.aS) : ''}`);
     let h = `<thead><tr><th class="l">Area</th>${hasIn ? '<th>Target input</th>' : ''}<th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO cùng kỳ (LY)</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>`;
     const line = (name, o, cls) => `<tr class="${cls || ''}"><td class="l">${esc(name)}</td>${hasIn ? `<td>${fn(o.input)}</td>` : ''}<td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td>${fn(o.fin)}</td><td class="coc">${fn(o.mont)}</td><td class="coc">${fn(o.ecom)}</td><td class="coc">${fn(o.cp)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
@@ -350,7 +352,9 @@
     $('#areaSum').innerHTML = h + '</tbody>'; freeze('#areaSum');
     $('#areaKpi').innerHTML = kpiHtml(tot, `Target ${fm(S.ctx.M)}${filtTxt([F.aA, F.aS]) || ' – Region'}`);
     const ch = areaChecks(); const al = $('#areaAlert'); al.hidden = false;
-    if (ch.length) { al.className = 'alert'; al.innerHTML = `<b>${ch.length} SKU</b> có tổng Adjust chưa về 0: ` + ch.slice(0, 12).map((c) => `${esc(c.sku)} (${c.fin - c.target > 0 ? '+' : ''}${nf0.format(c.fin - c.target)} case)`).join(', ') + (ch.length > 12 ? '…' : ''); }
+    const chBad = ch.filter((c) => Math.abs(c.fin - c.target) > AREA_TOL), chWarn = ch.filter((c) => Math.abs(c.fin - c.target) <= AREA_TOL);
+    if (!chBad.length && chWarn.length) { al.className = 'alert warn'; al.innerHTML = `<b>${chWarn.length} SKU</b> lệch nhỏ (trong ±${AREA_TOL} case): ` + chWarn.slice(0, 12).map((c) => `${esc(c.sku)} (${c.fin - c.target > 0 ? '+' : ''}${nf0.format(c.fin - c.target)})`).join(', ') + (chWarn.length > 12 ? '…' : ''); }
+    else if (ch.length) { al.className = 'alert'; al.innerHTML = `<b>${chBad.length} SKU</b> có tổng Adjust chưa về 0${chWarn.length ? ` (thêm ${chWarn.length} SKU lệch nhỏ ±${AREA_TOL})` : ''}: ` + chBad.slice(0, 12).map((c) => `${esc(c.sku)} (${c.fin - c.target > 0 ? '+' : ''}${nf0.format(c.fin - c.target)} case)`).join(', ') + (chBad.length > 12 ? '…' : ''); }
     else { al.className = 'alert ok'; al.textContent = 'Tổng Adjust từng SKU bằng 0: Target Area tổng khớp Target Region.'; }
     const v = per.map((x) => ({ ...x, g: E.growth(x.o.tot, x.o.ly) })).filter((x) => x.g != null).sort((x, y) => y.g - x.g);
     let li = `<li>Target ${fm(S.ctx.M)}${filtTxt([F.aA, F.aS])}: ${fn(tot.tot)} ${unitName()} (gồm CP + Ecom ${fn(tot.co)}), ${fp(E.growth(tot.tot, tot.t1))} so với M-1, ${fp(E.growth(tot.tot, tot.l3m))} so với L3M, ${fp(E.growth(tot.tot, tot.ly))} so với cùng kỳ.</li>`;
@@ -366,13 +370,14 @@
       ${adjInput(k, aAdj(r), k in S.areaAdj, 'AREA', r.sku)}<td class="fin">${fn(u(aFin(r), r.sku))}</td><td class="coc">${fn(u(r.mont, r.sku))}</td><td class="coc">${fn(u(r.ecom, r.sku))}</td><td class="coc">${fn(u(r.cp, r.sku))}</td><td><b>${fn(o.tot)}</b></td>
       <td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
-  function grpRow(label, rs, F2, cols) {
-    const o = agg(rs, F2); const net = rs.reduce((a, r) => a + F2.adj(r), 0); const bad = Math.round(net) !== 0;
-    return `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td><td class="coc">${fn(o.mont)}</td><td class="coc">${fn(o.ecom)}</td><td class="coc">${fn(o.cp)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
+  function grpRow(label, rs, F2, cols, tol) {
+    const o = agg(rs, F2); const net = rs.reduce((a, r) => a + F2.adj(r), 0); const n = Math.abs(Math.round(net));
+    const bad = n > (tol || 0); const warn = !bad && n > 0;
+    return `<tr class="grp ${bad ? 'bad' : warn ? 'warn' : ''}"><td class="l" colspan="${cols}">${label}${bad ? ' · Adjust chưa về 0' : warn ? ' · Lệch nhỏ' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? o.adj : net)}</td><td>${fn(o.fin)}</td><td class="coc">${fn(o.mont)}</td><td class="coc">${fn(o.ecom)}</td><td class="coc">${fn(o.cp)}</td><td><b>${fn(o.tot)}</b></td><td>${fn(o.t1)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gCells(o)}</tr>`;
   }
   function renderAreaDetail() {
     const rows = S.areaRows.filter(fArea); let body = '';
-    skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2); });
+    skuOrder(rows).forEach((s) => { const rs = rows.filter((r) => r.sku === s); body += rs.map(areaRowHtml).join(''); body += grpRow(`Tổng ${esc(s)}`, rs, AF, 2, AREA_TOL); });
     $('#areaDet').innerHTML = `<thead><tr><th class="l">Area</th><th class="l">ShortCode</th><th>Target Split</th><th>Adjust (+/-)</th><th>Target GT</th><th class="coh">MONT</th><th class="coh">Ecom</th><th class="coh">CP</th><th class="grp">Target Area tổng</th><th>Target M-1</th><th>SO L3M</th><th>SO LY</th><th>M vs M-1</th><th>M vs L3M</th><th>M vs LY</th></tr></thead><tbody>${body || '<tr><td colspan="15" class="l muted">Không có dòng phù hợp.</td></tr>'}</tbody>`;
     freeze('#areaDet');
   }

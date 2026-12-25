@@ -234,3 +234,11 @@ tr.grp.bad td.coc{background:#F7E3E3}
 .switch input:checked + .knob::before{transform:translateX(18px)}
 .switch input:focus-visible + .knob{outline:2px solid var(--prod);outline-offset:2px}
 .switch input:disabled + .knob{opacity:.55;cursor:not-allowed}
+/* lệch nhỏ ±5 ở thẻ Area */
+.alert.warn{border-color:#F2D58A;background:#FFF8E1;color:#7A5300}
+tr.grp.warn td,tr.grp.warn td.frz{background:#FFF6D6}
+tr.grp.warn td.adjsum,tr.grp.warn td.adjsum.frz{background:#F2A900;color:#1A1A1A}
+tr.grp.warn td.coc{background:#F7EFD0}
+.tchip.main.warn{background:#F2A900;border-color:#F2A900;color:#1A1A1A}
+.tchip.main.warn .n,.tchip.main.warn .d,.tchip.main.warn .v{color:#1A1A1A}
+.tchip.main.warn *{color:#1A1A1A !important}
