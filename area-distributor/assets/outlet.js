@@ -98,6 +98,7 @@
     const res = new Map(); // key oi\tnpp\tsku -> {split, ch, tip}
     const put = (oi, npp, sku, v, ch) => { if (!v && oi >= 0) return; const k = oi + '\t' + npp + '\t' + sku; const r = res.get(k); if (r) r.split += v; else res.set(k, { oi, npp, sku, split: v, ch }); };
     const unassigned = [];
+    const cpIdx = {}; const cpOi = (n) => { if (cpIdx[n] == null) { cpIdx[n] = o.length; o.push(['CP_Tong', 'CP tổng (không chia outlet)', 'Company / Office', 'CP', nppArea[n] || '']); } return cpIdx[n]; };
 
     // 1) TIP: xác định NPP + cơ cấu SKU cho từng outlet TIP
     const tipList = []; const tipNpp = {}; // npp -> [{oi, T, mix:{sku:w}}]
@@ -157,15 +158,16 @@
         const R = cap[s] || 0; if (!(R > 0)) return;
         const isCh = (oi, ch) => o[oi][3] === ch;
         const pick = (filter) => { const ids = (g.bySku[s] || []).filter((oi) => filter(oi) && (g.byO[oi][s] || 0) > 0); return [ids, ids.map((oi) => g.byO[oi][s])]; };
+        // outlet TIP nhận đúng số TIP: phần còn lại chỉ chia cho outlet không có TIP
         let [ids, w] = pick((oi) => isCh(oi, 'GT') && !tipOi.has(oi));
-        if (!ids.length) [ids, w] = pick((oi) => isCh(oi, 'GT'));
-        if (!ids.length) { ids = Object.keys(g.byO).map(Number).filter((oi) => isCh(oi, 'GT')); w = ids.map((oi) => sum(Object.values(g.byO[oi]))); }
-        if (!(sum(w) > 0)) { unassigned.push({ npp: n, sku: s, ch: 'GT', v: R, why: 'NPP không có outlet GT có Sale Out L3M' }); return; }
+        if (!ids.length) { ids = Object.keys(g.byO).map(Number).filter((oi) => isCh(oi, 'GT') && !tipOi.has(oi)); w = ids.map((oi) => sum(Object.values(g.byO[oi]))); }
+        if (!(sum(w) > 0)) { unassigned.push({ npp: n, sku: s, ch: 'GT', v: R, why: 'NPP không có outlet GT (ngoài outlet TIP) có Sale Out L3M' }); return; }
         const sp = lrSplit(R, w); ids.forEach((oi, i) => put(oi, n, s, sp[i], 'GT'));
       });
       // MONT / Ecom / CP
       [['mont', 'MONT'], ['ecom', 'Ecom'], ['cp', 'CP']].forEach(([f, ch]) => skus.forEach((s) => {
         const R = Math.round(tg[K(n, s)][f] || 0); if (!R) return;
+        if (ch === 'CP') { put(cpOi(n), n, s, R, 'CP'); return; } // CP không chia xuống outlet: để tổng vào mã CP_Tong
         if (R < 0) { unassigned.push({ npp: n, sku: s, ch, v: R, why: 'Số âm' }); return; }
         let ids = [], w = [];
         if (ch === 'MONT') { const m = MW[K(n, s)] || []; ids = m.map((x) => x[0]); w = m.map((x) => x[1]); }
@@ -176,7 +178,7 @@
         const sp = lrSplit(R, w); ids.forEach((oi, i) => put(oi, n, s, sp[i], ch));
       }));
       // dòng có Sale Out L3M nhưng chưa được chia (để vẫn Adjust được)
-      Object.keys(g.byO).forEach((oi) => { oi = +oi; Object.keys(g.byO[oi]).forEach((s) => { if (tg[K(n, s)] && g.byO[oi][s] > 0) { const k = oi + '\t' + n + '\t' + s; if (!res.has(k)) res.set(k, { oi, npp: n, sku: s, split: 0, ch: o[oi][3] }); } }); });
+      Object.keys(g.byO).forEach((oi) => { oi = +oi; Object.keys(g.byO[oi]).forEach((s) => { if (tg[K(n, s)] && g.byO[oi][s] > 0 && o[oi][3] !== 'CP') { const k = oi + '\t' + n + '\t' + s; if (!res.has(k)) res.set(k, { oi, npp: n, sku: s, split: 0, ch: o[oi][3] }); } }); });
     });
 
     const rows = [];
