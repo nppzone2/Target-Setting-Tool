@@ -247,3 +247,9 @@ th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
 th.sortable .sar{display:inline-block;margin-left:4px;font-size:10px;opacity:.45}
 th.sortable.sorted .sar{opacity:1;color:#BFE3A5}
 th.sortable:hover .sar{opacity:.9}
+/* thẻ Target Outlet */
+.tbl-wrap.mid{max-height:360px;overflow:auto}
+.more{padding:10px 4px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+td.oname{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#outSum tr.bad td{background:#FDF0F0}
+#pane-outlet .fbar input[type=search]{min-width:160px}

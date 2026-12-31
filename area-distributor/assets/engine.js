@@ -109,9 +109,9 @@
     if (cM < 0) throw new Error('File Sale Out thiếu cột OrderMonth.');
     const cO = col(h, 'Outlet_ID', 'Outlet_Code', 'Outlet ID');
     // lưu dạng cột (typed array) để giữ được mã outlet mà vẫn gọn
-    const dict = { a: [], n: [], k: [], s: [], nm: [], o: [] }; const idx = { a: new Map(), n: new Map(), k: new Map(), s: new Map(), nm: new Map(), o: new Map() };
+    const dict = { a: [], n: [], k: [], s: [], nm: [], o: [], on: [] }; const idx = { a: new Map(), n: new Map(), k: new Map(), s: new Map(), nm: new Map(), o: new Map(), on: new Map() };
     const id = (d, v) => { let i = idx[d].get(v); if (i == null) { i = dict[d].length; dict[d].push(v); idx[d].set(v, i); } return i; };
-    const cap = aoa.length; const A = new Int32Array(cap), N = new Int32Array(cap), Kk = new Int32Array(cap), Mo = new Int32Array(cap), Sg = new Int32Array(cap), Nm = new Int32Array(cap), O = new Int32Array(cap), Q = new Float64Array(cap);
+    const cap = aoa.length; const A = new Int32Array(cap), N = new Int32Array(cap), Kk = new Int32Array(cap), Mo = new Int32Array(cap), Sg = new Int32Array(cap), Nm = new Int32Array(cap), O = new Int32Array(cap), ON = new Int32Array(cap), Q = new Float64Array(cap);
     let len = 0; const names = {}; const months = new Set();
     for (let i = h.row + 1; i < aoa.length; i++) {
       const r = aoa[i]; if (!r) continue; const q = num(r[cQ]); if (!q) continue;
@@ -120,9 +120,9 @@
       const seg = cG >= 0 ? String(r[cG] || '') : '';
       A[len] = id('a', String(r[cA] || '').trim()); N[len] = id('n', npp); Kk[len] = id('k', String(r[cK] || '').trim()); Mo[len] = m;
       Sg[len] = id('s', seg); Nm[len] = id('nm', /company|office/i.test(seg) && cN >= 0 ? String(r[cN] || '') : '');
-      O[len] = id('o', cO >= 0 ? String(r[cO] == null ? '' : r[cO]).trim() : ''); Q[len] = q; len++;
+      O[len] = id('o', cO >= 0 ? String(r[cO] == null ? '' : r[cO]).trim() : ''); ON[len] = id('on', cN >= 0 ? String(r[cN] || '').trim() : ''); Q[len] = q; len++;
     }
-    return { v: 2, dict, A: A.slice(0, len), N: N.slice(0, len), K: Kk.slice(0, len), M: Mo.slice(0, len), S: Sg.slice(0, len), NM: Nm.slice(0, len), O: O.slice(0, len), Q: Q.slice(0, len), len, names, months: [...months].sort((x, y) => x - y) };
+    return { v: 2, dict, A: A.slice(0, len), N: N.slice(0, len), K: Kk.slice(0, len), M: Mo.slice(0, len), S: Sg.slice(0, len), NM: Nm.slice(0, len), O: O.slice(0, len), ON: ON.slice(0, len), Q: Q.slice(0, len), len, names, months: [...months].sort((x, y) => x - y) };
   }
 
   /* opts: {segment:'Company / Office', ecomKeywords:['shopee','lazada'], mapping:{P468:'P449'}, months:[...]}
@@ -167,13 +167,14 @@
       let j0 = 0; row.forEach((x, j) => { if (j < jT && meta.includes(norm(x))) j0 = j + 1; });
       const skuCols = []; for (let j = j0; j < jT; j++) if (row[j]) skuCols.push({ j, sku: row[j] });
       if (jC < 0 || skuCols.length < 2) continue; // bỏ qua sheet tổng hợp, tìm sheet theo outlet
-      const byNppSku = {}; const outlets = []; const npps = new Set();
+      const byNppSku = {}; const outlets = []; const npps = new Set(); const rows = []; const jName = row.findIndex((x) => norm(x) === 'outlet name');
       for (let r = i + 1; r < aoa.length; r++) {
         const rr = aoa[r]; if (!rr) continue; const npp = nppCode(rr[jN]); if (!npp) continue;
         npps.add(npp); if (jC >= 0 && rr[jC] != null && rr[jC] !== '') outlets.push(String(rr[jC]).trim());
-        skuCols.forEach((c) => { const v = num(rr[c.j]); if (v) byNppSku[K(npp, c.sku)] = (byNppSku[K(npp, c.sku)] || 0) + v; });
+        const oc = jC >= 0 && rr[jC] != null ? String(rr[jC]).trim() : ''; const on = jName >= 0 ? String(rr[jName] || '').trim() : '';
+        skuCols.forEach((c) => { const v = num(rr[c.j]); if (v) { byNppSku[K(npp, c.sku)] = (byNppSku[K(npp, c.sku)] || 0) + v; if (oc) rows.push({ outlet: oc, npp, sku: c.sku, v, name: on }); } });
       }
-      return { byNppSku, outlets, skus: skuCols.map((c) => c.sku), npps: [...npps] };
+      return { byNppSku, outlets, rows, skus: skuCols.map((c) => c.sku), npps: [...npps] };
     }
     throw new Error('File MONT cần sheet theo outlet có cột "Mã NPP", các cột SKU (hl) và cột "Tổng (hl)".');
   }

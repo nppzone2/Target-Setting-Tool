@@ -6,11 +6,11 @@
 <title>Target Setting Tool – Chia Target Area & Distributor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/style.css?v=202612252238">
+<link rel="stylesheet" href="assets/style.css?v=202612311307">
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <script>window.XLSX || document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"><\/script>')</script>
-<script src="assets/config.js?v=202612252238"></script>
-<script src="assets/engine.js?v=202612252238"></script>
+<script src="assets/config.js?v=202612311307"></script>
+<script src="assets/engine.js?v=202612311307"></script>
 </head>
 <body class="locked">
 <header class="top">
@@ -30,6 +30,7 @@
     <button class="tab on" data-tab="co" role="tab">1. Raw Data</button>
     <button class="tab" data-tab="area" role="tab">2. Target Area</button>
     <button class="tab" data-tab="npp" role="tab">3. Target Distributor</button>
+    <button class="tab" data-tab="outlet" role="tab">4. Target Outlet</button>
     <div class="tab-tools">
       <label class="vmonth" id="vMonthWrap" hidden>Tháng<select id="vMonth"></select></label>
       <div class="sync" id="syncWrap" hidden><span class="small" id="syncStat"></span><button class="btn" id="btnSync">Đồng bộ</button><button class="btn ghost" id="btnLocal" hidden title="Mở thẻ Raw Data để nạp file gốc trên máy này">Nạp file trên máy này</button></div>
@@ -40,6 +41,7 @@
           <button data-exp="all" id="expAll"><b>Xuất toàn bộ</b><span>Chi tiết + tổng hợp, có công thức</span></button>
           <button data-exp="area" id="expArea"><b>Xuất Area</b><span>Tổng quan theo Area × SKU</span></button>
           <button data-exp="npp"><b>Xuất Distributor</b><span>Tổng quan Area + NPP, chi tiết NPP × SKU</span></button>
+          <button data-exp="outlet"><b>Xuất Outlet</b><span>Tổng quan NPP × kênh, outlet TIP, chi tiết outlet × SKU</span></button>
         </div>
       </div>
     </div>
@@ -107,6 +109,12 @@
         <span class="drop-h">Forecast target outlet MONT (hl) theo NPP × SKU</span>
         <span class="drop-s" id="sMont">Chưa chọn file</span>
       </label>
+      <label class="drop opt">
+        <input type="file" accept=".xlsx,.xls,.csv" id="fTip">
+        <span class="drop-t">Target TIP outlet <span class="tag">Tuỳ chọn</span></span>
+        <span class="drop-h">Outlet Code × tháng (202701…), case tổng mọi SKU, ưu tiên chia trước ở thẻ Target Outlet</span>
+        <span class="drop-s" id="sTip">Chưa chọn file</span>
+      </label>
     </div>
     <details class="settings">
       <summary>Thiết lập nguyên tắc chia</summary>
@@ -131,6 +139,9 @@
         </label>
         <label class="chk2"><span>Sale Out outlet MONT trong tỷ trọng chia</span>
           <span class="inl"><input type="checkbox" id="optMontBase" checked> Loại outlet MONT khỏi tỷ trọng (tránh trùng khi cộng MONT)</span>
+        </label>
+        <label>Hot SKU cho outlet TIP chưa có lịch sử mua hàng
+          <input type="text" id="optHot" value="HS2, HSC, TS25, TSS, TC25, TCS, BVP, BVC">
         </label>
         <label>Gộp NPP đã dừng vào NPP nhận (VD: P468&gt;P449)
           <input type="text" id="optMap" value="P468>P449">
@@ -221,6 +232,38 @@
     </div>
 <div id="nppConcl" hidden></div>
   </section>
+
+  <!-- OUTLET TAB -->
+  <section class="pane" id="pane-outlet">
+    <div class="fbar">
+      <label>Area<select id="outFiltA"><option value="">Tất cả</option></select></label>
+      <label>Distributor<select id="outFiltN"><option value="">Tất cả</option></select></label>
+      <label>Kênh<select id="outFiltC"><option value="">Tất cả</option><option>GT</option><option>MONT</option><option>Ecom</option><option>CP</option></select></label>
+      <label>SKU<select id="outSku"><option value="">Tất cả</option></select></label>
+      <label>TIP<select id="outTip"><option value="">Tất cả</option><option value="1">Outlet TIP</option><option value="0">Không TIP</option></select></label>
+      <label>Outlet<input type="search" id="outQ" placeholder="Mã hoặc tên outlet"></label>
+      <button class="btn ghost sm" id="outClearF">Bỏ lọc</button>
+    </div>
+    <div class="totbar" id="outTot"></div>
+    <p class="lead" id="outLead">Chia Target Distributor xuống outlet: outlet có Target TIP được chia trước cho đủ TIP, phần còn lại chia theo Sale Out L3M, tách riêng kênh GT / MONT / Ecom / CP.</p>
+    <div class="alert" id="outAlert" hidden></div>
+    <div class="card">
+      <div class="tbl-head"><h3>Tổng hợp theo Distributor × Kênh</h3></div>
+      <div class="tbl-wrap"><table id="outSum"></table></div>
+    </div>
+    <div class="card">
+      <div class="tbl-head"><h3>Outlet TIP</h3><span class="muted small" id="outTipNote"></span></div>
+      <div class="tbl-wrap mid"><table id="outTipTbl"></table></div>
+    </div>
+    <div class="card">
+      <div class="tbl-head">
+        <h3>Chi tiết theo Outlet × SKU</h3>
+        <div class="filters"><button class="btn ghost" id="outReset">Đặt lại Adjust</button></div>
+      </div>
+      <div class="tbl-wrap tall"><table id="outDet"></table></div>
+      <div class="more" id="outMore"></div>
+    </div>
+  </section>
 </main>
 
 <div class="modal" id="mLogin" hidden>
@@ -239,6 +282,7 @@
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
-<script src="assets/app.js?v=202612252238"></script>
+<script src="assets/outlet.js?v=202612311307"></script>
+<script src="assets/app.js?v=202612311307"></script>
 </body>
 </html>

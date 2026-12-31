@@ -6,7 +6,7 @@
   const E = window.Engine, $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
   const K = E.K;
   const XLSX_URL = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js';
-  const S = { mont: {}, raw: {}, unit: 'case', src: 'tab', ctx: null, areaRows: [], nppRows: [], coRows: [], co: {}, areaAdj: {}, nppAdj: {}, user: null, token: null, viewer: false, snap: null, vMonth: null, dirty: new Set(), meta: {} };
+  const S = { mont: {}, raw: {}, unit: 'case', src: 'tab', ctx: null, areaRows: [], nppRows: [], coRows: [], co: {}, areaAdj: {}, nppAdj: {}, outAdj: {}, outRows: [], outRes: null, outLimit: 300, user: null, token: null, viewer: false, snap: null, vMonth: null, dirty: new Set(), meta: {} };
 
   /* ---------- formatting ---------- */
   const fm = (m) => (m ? String(m % 100).padStart(2, '0') + '/' + Math.floor(m / 100) : '–');
@@ -45,7 +45,7 @@
   /* ---------- load handlers ---------- */
   const status = (id, cls, txt) => { const s = $('#' + id); s.textContent = txt; const d = s.closest('.drop'); if (d) d.className = 'drop' + (d.dataset.slim ? ' slim' : '') + (cls ? ' ' + cls : ''); };
   // thử từng sheet trong file, lấy sheet đầu tiên đọc được
-  const PARSERS = { mont: (a) => E.parseMONT(a), so: (a) => E.compactSO(a), m1: (a) => E.parseM1(a), region: (a) => E.parseAreaTarget(a, $('#optRegionKind').value), area: (a) => E.parseAreaTarget(a, $('#optAreaKind').value), co: (a) => E.parseCO(a) };
+  const PARSERS = { mont: (a) => E.parseMONT(a), so: (a) => E.compactSO(a), m1: (a) => E.parseM1(a), region: (a) => E.parseAreaTarget(a, $('#optRegionKind').value), area: (a) => E.parseAreaTarget(a, $('#optAreaKind').value), co: (a) => E.parseCO(a), tip: (a) => E.parseTIP(a) };
   function pickSheet(key, input) {
     const sheets = Array.isArray(input) && input.length && input[0] && input[0].aoa ? input : [{ name: '', aoa: input || [] }];
     let firstErr = null;
@@ -54,11 +54,12 @@
     throw new Error((firstErr ? firstErr.message : 'File trống.') + (head ? ` Dòng đầu file: ${head}` : ' File không có dữ liệu.'));
   }
   function loadAoa(key, input, fname) {
-    const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO', mont: 'sMont' }[key];
+    const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO', mont: 'sMont', tip: 'sTip' }[key];
     try {
       const aoa = pickSheet(key, input);
       if (S.adminServer) leaveServerView();
       if (key === 'mont') { S.raw.mont = E.parseMONT(aoa); S.raw.montName = fname; }
+      if (key === 'tip') { S.raw.tip = E.parseTIP(aoa); S.raw.tipName = fname; S.outAdj = {}; labelTip(); recompute(); scheduleSave(); return; }
       if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
       if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
       if (key === 'region') { S.raw.regionAoa = aoa; S.raw.regionName = fname; S.areaAdj = {}; }
@@ -81,6 +82,8 @@
   }
   const labelSO = () => { const so = S.raw.so; if (so) status('sSO', 'ok', `${S.raw.soName || 'Sale Out'} · ${fm(so.months[0])}–${fm(so.months[so.months.length - 1])} · ${Object.keys(so.names).length} NPP`); else status('sSO', '', 'Chưa chọn file'); };
   const labelM1 = () => { const m = S.raw.m1; if (m) status('sM1', 'ok', `${S.raw.m1Name || 'Target M-1'} · Target ${fm(m.month)} · ${new Set(m.rows.map((r) => r.npp)).size} NPP`); else status('sM1', '', 'Chưa chọn file'); };
+  const labelTip = () => { const t = S.raw.tip; if (!t) { status('sTip', '', 'Chưa chọn file'); return; } const m = S.month; const cur = m && t.byMonth[m] ? t.byMonth[m] : null; const n = cur ? Object.keys(cur).length : 0; const v = cur ? Object.values(cur).reduce((a, b) => a + b, 0) : 0;
+    status('sTip', cur ? 'ok' : 'err', `${S.raw.tipName || 'TIP'} · ${t.n} outlet · tháng ${t.months.map(fm).join(', ')}${cur ? ` · ${fm(m)}: ${nf0.format(n)} outlet, ${nf0.format(v)} case` : m ? ` · Không có cột tháng ${fm(m)}` : ''}`); };
   function opts() {
     const map = {};
     $('#optMap').value.split(/[,;\n]/).forEach((p) => { const m = p.split('>').map((x) => x.trim()); if (m[0] && m[1]) map[m[0]] = m[1]; });
@@ -118,7 +121,7 @@
     if (!S.raw.areaAoa) status('sArea', '', 'Chưa chọn file');
     if (!S.raw.coName) $('#sCO').textContent = '';
     S.ctx = m1 && so ? E.attachSellers(E.buildContext(m1, so, opts())) : null;
-    const c = S.ctx; monthNote(); buildMont();
+    const c = S.ctx; monthNote(); buildMont(); S._outBase = null; labelTip();
     $('#period').innerHTML = c ? `Tháng chia <b>${fm(c.M)}</b> · M-1 ${fm(c.M1)} · L3M ${fm(c.L3M[0])}–${fm(c.L3M[c.L3M.length - 1])} · LY ${fm(c.LY)}${c.hasLY ? '' : ' (chưa có SO)'}` : 'Chưa có dữ liệu';
     buildCoRows();
     computeArea();
@@ -210,12 +213,12 @@
       const t = S.snap ? areaTargetsForNpp() : null;
       S.nppRows = t ? E.applyPlan(S.snap.plan, t) : [];
       S.nppRows.forEach((r) => { const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; r.mont = v.mont; });
-      sortRows(S.nppRows); S.nppTargets = t; return;
+      sortRows(S.nppRows); S.nppTargets = t; S.outStale = true; return;
     }
     const t = S.ctx ? areaTargetsForNpp() : null;
     S.nppRows = t ? E.splitNpp(S.ctx, t, coKeys()) : [];
     S.nppRows.forEach((r) => { Object.assign(r, E.metrics(S.ctx, r.area, r.npp, r.sku)); const v = coOf(r.npp, r.sku); r.cp = v.cp; r.ecom = v.ecom; r.mont = v.mont; });
-    sortRows(S.nppRows); S.nppTargets = t;
+    sortRows(S.nppRows); S.nppTargets = t; S.outStale = true;
   }
   function sortRows(rows) {
     const w = {}; rows.forEach((r) => { w[r.sku] = (w[r.sku] || 0) + (r.split || 0) + (r.t1 || 0); });
@@ -252,7 +255,7 @@
     const hl = S.unit === 'hl'; const shown = hl ? Math.round((v || 0) * E.hlOf(S.ctx, sku) * 100) / 100 : v || 0;
     return `<td class="adj"><input type="number" step="${hl ? '0.01' : '1'}" value="${shown}" data-k="${esc(k)}" data-sku="${esc(sku || '')}" class=""${ov ? 'chg' : ''}${dirty ? ' dirty' : ''}" ${m ? `data-by="${esc(m.by)}"` : ''} title="${esc(ro ? 'Tài khoản chỉ được xem ở cấp này' : tip)}" ${ro ? 'disabled' : ''}></td>`;
   };
-  const canEdit = (lv) => !S.user || S.user.role === 'ADMIN' || S.user.role === 'RCM' || (S.user.role === 'ASM' && lv === 'NPP');
+  const canEdit = (lv) => !S.user || S.user.role === 'ADMIN' || S.user.role === 'RCM' || (S.user.role === 'ASM' && (lv === 'NPP' || lv === 'OUTLET'));
   const ruleTd = (r) => `<td class="l rule ${/Fallback|Chỉ có/.test(r.rule) ? 'fb' : ''}">${esc(r.rule)}</td>`;
 
   /* ---------- COMPANY/OFFICE render ---------- */
@@ -487,7 +490,7 @@
 
   function renderAll() {
     $('#btnExport').disabled = !S.ctx;
-    renderCo(); renderArea(); renderNpp();
+    renderCo(); renderArea(); renderNpp(); renderOutlet();
   }
 
   /* ---------- edits (update in place, keep focus) ---------- */
@@ -512,11 +515,11 @@
   function onAdj(ev, level) {
     const inp = ev.target; if (!inp.matches('td.adj input')) return;
     const k = inp.dataset.k; const raw = +inp.value || 0; const v = S.unit === 'hl' ? Math.round(raw / (E.hlOf(S.ctx, inp.dataset.sku) || 1)) : Math.round(raw);
-    const ov = level === 'area' ? S.areaAdj : S.nppAdj; if (v) ov[k] = v; else delete ov[k];
-    if (S.user) { S.dirty.add((level === 'area' ? 'AREA' : 'NPP') + '|' + k); syncStatus(); }
+    const ov = level === 'area' ? S.areaAdj : level === 'outlet' ? S.outAdj : S.nppAdj; if (v) ov[k] = v; else delete ov[k];
+    if (S.user) { S.dirty.add((level === 'area' ? 'AREA' : level === 'outlet' ? 'OUTLET' : 'NPP') + '|' + k); syncStatus(); }
     scheduleSave();
-    const tbl = level === 'area' ? '#areaDet' : '#nppDet'; const sc = $(tbl).parentElement.scrollTop, ws = window.scrollY;
-    if (level === 'area') { if (S.viewer || S.src === 'tab') { computeNpp(); renderNpp(); } renderArea(); } else renderNpp();
+    const tbl = level === 'area' ? '#areaDet' : level === 'outlet' ? '#outDet' : '#nppDet'; const sc = $(tbl).parentElement.scrollTop, ws = window.scrollY;
+    if (level === 'area') { if (S.viewer || S.src === 'tab') { computeNpp(); renderNpp(); } renderArea(); } else if (level === 'outlet') renderOutlet(true); else { renderNpp(); S.outStale = true; renderOutlet(); }
     window.scrollTo(0, ws); restore(tbl, sc, k);
   }
   function restore(tbl, sc, k) {
@@ -536,7 +539,7 @@
     inp.blur(); // phát sinh change nếu số đã đổi -> vẽ lại bảng -> restore() đặt con trỏ vào ô kế tiếp
     setTimeout(() => { if (S.nextFocus && nx && document.body.contains(nx)) { nx.focus(); nx.select(); } S.nextFocus = null; }, 0);
   }
-  ['#areaDet', '#nppDet', '#coDet'].forEach((t) => $(t).addEventListener('keydown', onEnter));
+  ['#areaDet', '#nppDet', '#coDet', '#outDet'].forEach((t) => $(t).addEventListener('keydown', onEnter));
   document.addEventListener('focusin', (e) => { if (e.target.matches && e.target.matches('td.adj input')) setTimeout(() => e.target.select(), 0); });
   document.addEventListener('mouseup', (e) => { if (e.target.matches && e.target.matches('td.adj input')) e.preventDefault(); });
 
@@ -742,20 +745,20 @@
   const dbPut = (rec) => tx('readwrite', (st) => st.put(rec));
   const dbDel = (m) => tx('readwrite', (st) => st.delete(m));
 
-  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, montSku: $('#optMontSku').value, montBase2: $('#optMontBase').checked, src: S.src }; }
+  function settings() { return { regionKind: $('#optRegionKind').value, areaKind: $('#optAreaKind').value, segment: $('#optSegment').value, keep: $('#optKeep').value, map: $('#optMap').value, montSku: $('#optMontSku').value, montBase2: $('#optMontBase').checked, hot: $('#optHot').value, src: S.src }; }
   function record() {
     const R = S.raw;
     return { month: S.month, savedAt: Date.now(),
       files: { region: R.regionAoa ? { name: R.regionName, aoa: R.regionAoa } : null, m1: R.m1 ? { name: R.m1Name, data: R.m1 } : null,
-        so: R.so ? { name: R.soName, data: R.so } : null, area: R.areaAoa ? { name: R.areaName, aoa: R.areaAoa } : null, mont: R.mont ? { name: R.montName, data: R.mont } : null, co: R.coName || null },
-      co: S.co, areaAdj: S.areaAdj, nppAdj: S.nppAdj, settings: settings() };
+        so: R.so ? { name: R.soName, data: R.so } : null, area: R.areaAoa ? { name: R.areaName, aoa: R.areaAoa } : null, mont: R.mont ? { name: R.montName, data: R.mont } : null, tip: R.tip ? { name: R.tipName, data: R.tip } : null, co: R.coName || null },
+      co: S.co, areaAdj: S.areaAdj, nppAdj: S.nppAdj, outAdj: S.outAdj, settings: settings() };
   }
   let saveT = null;
   function scheduleSave() {
     if (S.viewer || !S.month || S.loading) return;
     clearTimeout(saveT); $('#saveStatus').textContent = 'Đang lưu…';
     saveT = setTimeout(() => {
-      const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || S.raw.mont || Object.keys(S.co).length;
+      const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || S.raw.mont || S.raw.tip || Object.keys(S.co).length;
       if (!hasAny) { $('#saveStatus').textContent = `Tháng ${fm(S.month)} chưa có source`; return; }
       dbPut(record()).then(() => { $('#saveStatus').textContent = `Đã lưu source tháng ${fm(S.month)} lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`; renderSaved(); })
         .catch((e) => { $('#saveStatus').textContent = 'Không lưu được: ' + e.message; });
@@ -769,11 +772,12 @@
     if (f.so) { S.raw.so = f.so.data; S.raw.soName = f.so.name; }
     if (f.area) { S.raw.areaAoa = f.area.aoa; S.raw.areaName = f.area.name; }
     if (f.mont) { S.raw.mont = f.mont.data; S.raw.montName = f.mont.name; }
+    if (f.tip) { S.raw.tip = f.tip.data; S.raw.tipName = f.tip.name; }
     if (f.co) S.raw.coName = f.co;
-    S.co = (rec && rec.co) || {}; S.areaAdj = (rec && rec.areaAdj) || {}; S.nppAdj = (rec && rec.nppAdj) || {};
+    S.co = (rec && rec.co) || {}; S.areaAdj = (rec && rec.areaAdj) || {}; S.nppAdj = (rec && rec.nppAdj) || {}; S.outAdj = (rec && rec.outAdj) || {};
     const st = rec && rec.settings;
     if (st) {
-      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku; $('#optMontBase').checked = st.montBase2 != null ? !!st.montBase2 : true;
+      $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku; $('#optMontBase').checked = st.montBase2 != null ? !!st.montBase2 : true; if (st.hot) $('#optHot').value = st.hot;
       S.src = st.src || 'tab'; $('#srcToggle').checked = S.src === 'file';
     }
     labelM1(); labelSO();
@@ -787,7 +791,7 @@
     return dbGet(m).catch(() => null).then((rec) => {
       applyRecord(rec); S.loading = false; S.recSavedAt = rec ? rec.savedAt : 0;
       // recompute giữ Adjust đã lưu
-      recompute(); S.areaAdj = rec ? rec.areaAdj || {} : {}; S.nppAdj = rec ? rec.nppAdj || {} : {};
+      recompute(); S.areaAdj = rec ? rec.areaAdj || {} : {}; S.nppAdj = rec ? rec.nppAdj || {} : {}; S.outAdj = rec ? rec.outAdj || {} : {};
       computeArea(); computeNpp(); renderAll(); void nppKeep; void areaKeep;
       $('#saveStatus').textContent = rec ? `Đã mở source tháng ${fm(m)} (lưu lúc ${new Date(rec.savedAt).toLocaleString('vi-VN')})` : `Tháng ${fm(m)} chưa có source, nạp file để bắt đầu`;
     });
@@ -829,7 +833,7 @@
     $('#syncWrap').hidden = !u; $('#vMonthWrap').hidden = !S.viewer; $('#btnLocal').hidden = !(S.adminServer && S.hasLocal);
     if (S.adminServer) $('#saveStatus').textContent = 'Máy này chưa có file gốc: thẻ Target Area / Distributor đang hiển thị bản đã phát hành trên máy chủ. Nạp file bên dưới để tính lại trên máy này.'; $('#srcCard').hidden = !(u && u.role === 'ADMIN'); $('#srvAdmin').hidden = !(u && u.role === 'ADMIN');
     // thẻ theo vai trò
-    const show = { co: !S.viewer || S.adminServer, area: !(S.viewer && u.role === 'ASM'), npp: true };
+    const show = { co: !S.viewer || S.adminServer, area: !(S.viewer && u.role === 'ASM'), npp: true, outlet: true };
     $$('.tab').forEach((b) => (b.hidden = !show[b.dataset.tab]));
     const cur = $('.tab.on'); if (!cur || cur.hidden) $$('.tab').find((b) => !b.hidden).click();
     syncStatus();
@@ -841,17 +845,22 @@
     if (S.viewer && S.pubAt) { el.textContent += (el.textContent ? ' · ' : '') + 'Bản phát hành ' + (() => { const d = new Date(S.pubAt), z = (x) => String(x).padStart(2, '0'); return `${z(d.getHours())}:${z(d.getMinutes())} ${z(d.getDate())}/${z(d.getMonth() + 1)}`; })(); el.title = 'Thời điểm Admin phát hành bản đang xem'; }
   }
   function applyServerAdjust(list) {
-    S.areaAdj = {}; S.nppAdj = {}; S.meta = {};
+    const pend = { AREA: S.areaAdj, NPP: S.nppAdj, OUTLET: S.outAdj };
+    S.areaAdj = {}; S.nppAdj = {}; S.outAdj = {}; S.meta = {};
     (list || []).forEach((a) => {
       if (a.level === 'AREA') { const k = K(a.area, a.sku); if (a.value) S.areaAdj[k] = a.value; S.meta['AREA|' + k] = { by: a.by, at: a.at }; }
+      else if (a.level === 'OUTLET' || String(a.sku).includes('@')) { const [sku, ...o] = String(a.sku).split('@'); const k = K(a.area, a.npp, sku, o.join('@')); if (a.value) S.outAdj[k] = a.value; S.meta['OUTLET|' + k] = { by: a.by, at: a.at }; }
       else { const k = K(a.area, a.npp, a.sku); if (a.value) S.nppAdj[k] = a.value; S.meta['NPP|' + k] = { by: a.by, at: a.at }; }
     });
     // giữ các ô đang sửa mà chưa đồng bộ
-    S.dirty.forEach((d) => { const [lv, ...rest] = d.split('|'); const k = rest.join('|'); const src = lv === 'AREA' ? S._pendA : S._pendN; if (src && k in src) (lv === 'AREA' ? S.areaAdj : S.nppAdj)[k] = src[k]; });
+    const dst = { AREA: S.areaAdj, NPP: S.nppAdj, OUTLET: S.outAdj };
+    S.dirty.forEach((d) => { const [lv, ...rest] = d.split('|'); const k = rest.join('|'); const src = pend[lv]; if (src && dst[lv]) { if (k in src) dst[lv][k] = src[k]; else delete dst[lv][k]; } });
+    S.outStale = true;
   }
   function changesPayload() {
     return [...S.dirty].map((d) => {
       const [lv, ...rest] = d.split('|'); const k = rest.join('|'); const p = k.split('\t');
+      if (lv === 'OUTLET') return { level: 'OUTLET', area: p[0], npp: p[1], sku: p[2] + '@' + p[3], value: S.outAdj[k] || 0 };
       return lv === 'AREA' ? { level: 'AREA', area: p[0], sku: p[1], value: S.areaAdj[k] || 0 } : { level: 'NPP', area: p[0], npp: p[1], sku: p[2], value: S.nppAdj[k] || 0 };
     });
   }
@@ -881,6 +890,7 @@
       areaRows: S.areaRows.map((r) => ({ area: r.area, sku: r.sku, input: r.input, split: r.split, t1: r.t1, l3m: r.l3m, ly: r.ly, co: r.co, cp: r.cp, ecom: r.ecom, mont: r.mont, rule: r.rule })),
       plan: E.nppPlan(c, E.areaSkuSet(c, t, keys), keys), co,
       areaFile: S.src === 'file' ? t : null,
+      out: outSnapshot(),
     };
   }
   async function doPublish() {
@@ -894,6 +904,8 @@
       const cur = await api('get', { month: S.month }); const has = new Set(cur.adjust.map((a) => a.level + '|' + (a.level === 'AREA' ? K(a.area, a.sku) : K(a.area, a.npp, a.sku))));
       Object.keys(S.areaAdj).forEach((k) => { if (!has.has('AREA|' + k)) S.dirty.add('AREA|' + k); });
       Object.keys(S.nppAdj).forEach((k) => { if (!has.has('NPP|' + k)) S.dirty.add('NPP|' + k); });
+      const hasO = new Set(cur.adjust.filter((a) => a.level === 'OUTLET' || String(a.sku).includes('@')).map((a) => { const [sku, ...o] = String(a.sku).split('@'); return K(a.area, a.npp, sku, o.join('@')); }));
+      Object.keys(S.outAdj).forEach((k) => { if (!hasO.has(k)) S.dirty.add('OUTLET|' + k); });
       await doSync(true);
       $('#srvStat').textContent = `Đã phát hành tháng ${fm(S.month)} lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}. RCM/ASM đăng nhập là thấy số mới.`;
       toast('Đã phát hành lên máy chủ');
@@ -971,7 +983,7 @@
     location.reload();
   }
   function leaveServerView() {
-    S.viewer = false; S.adminServer = false; S.snap = null; S.raw = {}; S.co = {}; S.mont = {}; S.areaAdj = {}; S.nppAdj = {}; S.ctx = null;
+    S.viewer = false; S.adminServer = false; S.snap = null; S.raw = {}; S.co = {}; S.mont = {}; S.areaAdj = {}; S.nppAdj = {}; S.outAdj = {}; S.ctx = null; S._outBase = null;
     $('#vMonthWrap').hidden = true;
   }
   async function pullAdjust() {
@@ -1031,15 +1043,196 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNewPublish(); });
   setInterval(checkNewPublish, 5 * 60000);
 
+  /* ---------- 4. TARGET OUTLET ---------- */
+  const hotList = () => $('#optHot').value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  // MONT theo outlet (hl) sau khi đổi mã SKU và tách SB như buildMont → trọng số chia MONT xuống outlet
+  function montOutletRows() {
+    const m = S.raw.mont; const c = S.ctx; if (!m || !m.rows || !c) return [];
+    const smap = {}; $('#optMontSku').value.split(/[,;\n]/).forEach((p) => { const x = p.split('>').map((y) => y.trim()); if (x[0] && x[1]) smap[x[0]] = x[1]; });
+    const reg = regionSkus(); const sbSkus = Object.keys(reg).filter((x) => /^S/.test(x) && x !== 'SB' && reg[x] > 0);
+    const sbW = sbSkus.map((x) => reg[x] * E.hlOf(c, x)); const sbT = sbW.reduce((a, b) => a + b, 0);
+    const out = [];
+    m.rows.forEach((r) => {
+      const sku = smap[r.sku] || r.sku;
+      if (sku === 'SB' && !reg.SB && sbT > 0) sbSkus.forEach((x, i) => out.push({ outlet: r.outlet, npp: r.npp, sku: x, v: (r.v * sbW[i]) / sbT, name: r.name }));
+      else out.push({ outlet: r.outlet, npp: r.npp, sku, v: r.v, name: r.name });
+    });
+    return out;
+  }
+  function outBase() {
+    if (S.viewer) return S.snap && S.snap.out ? S.snap.out.base : null;
+    if (S._outBase) return S._outBase;
+    const c = S.ctx; if (!c || !S.raw.so) return null;
+    const o = opts();
+    S._outBase = E.buildOutBase(S.raw.so, { L3M: c.L3M, LY: c.LY, mapping: o.mapping, segment: o.segment, ecomKeywords: o.ecomKeywords, montOutlets: new Set((S.raw.mont ? S.raw.mont.outlets : []).map(E.idOf)), mont: montOutletRows() });
+    return S._outBase;
+  }
+  function tipNow() {
+    if (S.viewer) { const t = S.snap && S.snap.out; return { tip: (t && t.tip) || {}, area: (t && t.tipArea) || {} }; }
+    const t = S.raw.tip; const m = S.month; if (!t || !m || !t.byMonth[m]) return { tip: {}, area: {} };
+    return { tip: t.byMonth[m], area: t.area };
+  }
+  // chỉ giữ phần base của các NPP đang chia (gọn bản phát hành)
+  function trimBase(b, npps) {
+    const keepN = new Set(npps); const ni = new Map(); const npL = []; const oi = new Map(); const oL = []; const si = new Map(); const sL = [];
+    const nI = (n) => { let i = ni.get(n); if (i == null) { i = npL.length; npL.push(n); ni.set(n, i); } return i; };
+    const oI = (i0) => { let i = oi.get(i0); if (i == null) { i = oL.length; oL.push(b.o[i0]); oi.set(i0, i); } return i; };
+    const sI = (x) => { let i = si.get(x); if (i == null) { i = sL.length; sL.push(x); si.set(x, i); } return i; };
+    const bb = []; b.b.forEach(([o0, n0, s0, l3, ly]) => { const n = b.npps[n0]; if (keepN.has(n)) bb.push([oI(o0), nI(n), sI(b.skus[s0]), l3, ly]); });
+    const mw = []; b.mw.forEach(([o0, n0, s0, w]) => { const n = b.npps[n0]; if (keepN.has(n)) mw.push([oI(o0), nI(n), sI(b.skus[s0]), w]); });
+    const hist = {}; const tips = tipNow().tip; Object.keys(tips).forEach((oid) => { if (b.hist[oid]) hist[oid] = b.hist[oid]; });
+    return { v: 1, L3M: b.L3M, LY: b.LY, o: oL, npps: npL, skus: sL, b: bb, mw, hist };
+  }
+  function outSnapshot() {
+    const b = outBase(); if (!b) return null; const t = tipNow();
+    return { base: trimBase(b, [...new Set(S.nppRows.map((r) => r.npp))]), tip: t.tip, tipArea: t.area, hot: hotList() };
+  }
+  const oAdj = (r) => S.outAdj[K(r.area, r.npp, r.sku, r.outlet)] || 0;
+  const oFin = (r) => r.split + oAdj(r);
+  function computeOutlet() {
+    S.outStale = false; const b = outBase();
+    if (!b || !S.nppRows.length) { S.outRes = null; S.outRows = []; return; }
+    const targets = S.nppRows.map((r) => ({ area: r.area, npp: r.npp, sku: r.sku, gt: nFin(r), mont: r.mont || 0, ecom: r.ecom || 0, cp: r.cp || 0 }));
+    const t = tipNow(); const hot = S.viewer && S.snap && S.snap.out && S.snap.out.hot ? S.snap.out.hot : hotList();
+    S.outRes = E.splitOutlet(b, targets, t.tip, t.area, { hot });
+    S.outRows = S.outRes.rows;
+    const w = {}; S.outRows.forEach((r) => { w[r.sku] = (w[r.sku] || 0) + r.split; });
+    S.outRows.sort((a, b2) => coll.compare(a.area, b2.area) || coll.compare(a.npp, b2.npp) || (w[b2.sku] - w[a.sku]) || coll.compare(a.sku, b2.sku) || (b2.split - a.split) || (b2.l3m - a.l3m));
+  }
+  const CHS = ['GT', 'MONT', 'Ecom', 'CP'];
+  function outFilter() {
+    const F = { a: $('#outFiltA').value, n: $('#outFiltN').value, c: $('#outFiltC').value, s: $('#outSku').value, t: $('#outTip').value, q: $('#outQ').value.trim().toLowerCase() };
+    return { F, fn: (r) => (!F.a || r.area === F.a) && (!F.n || r.npp === F.n) && (!F.c || r.ch === F.c) && (!F.s || r.sku === F.s) && (!F.t || (F.t === '1' ? r.tip > 0 : !r.tip)) && (!F.q || r.outlet.toLowerCase().includes(F.q) || String(r.name || '').toLowerCase().includes(F.q)) };
+  }
+  function outChecks() {
+    // tổng outlet theo NPP × SKU phải bằng Target NPP tổng (Adjust outlet về 0)
+    const fin = {}, adj = {}; S.outRows.forEach((r) => { const k = K(r.npp, r.sku); fin[k] = (fin[k] || 0) + oFin(r); adj[k] = (adj[k] || 0) + oAdj(r); });
+    const un = {}; (S.outRes ? S.outRes.unassigned : []).forEach((x) => { const k = K(x.npp, x.sku); un[k] = (un[k] || 0) + x.v; });
+    const bad = []; S.nppRows.forEach((r) => { const k = K(r.npp, r.sku); const T = Math.round(nTot(r)); const d = Math.round((fin[k] || 0) + (un[k] || 0) - T); if (d) bad.push({ npp: r.npp, sku: r.sku, d, adj: adj[k] || 0 }); });
+    return bad;
+  }
+  function renderOutlet(force) {
+    const pane = $('#pane-outlet'); if (!pane.classList.contains('on') && !force) { S.outStale = true; return; }
+    if (S.outStale || !S.outRes || !force) { if (S.outStale || !S.outRes) computeOutlet(); }
+    const res = S.outRes;
+    if (!res) {
+      $('#outTot').innerHTML = ''; $('#outSum').innerHTML = ''; $('#outTipTbl').innerHTML = ''; $('#outDet').innerHTML = ''; $('#outMore').innerHTML = ''; $('#outAlert').hidden = true;
+      $('#outLead').textContent = S.viewer ? 'Bản phát hành này chưa có dữ liệu outlet. Admin cần phát hành lại sau khi cập nhật tool.' : 'Cần Sale Out và Target Distributor để chia xuống outlet. Nạp thêm file Target TIP (tuỳ chọn) ở thẻ 1. Raw Data.';
+      return;
+    }
+    $('#outLead').textContent = '';
+    const { F, fn: keep } = outFilter();
+    fillSelect('#outFiltA', [...new Set(S.outRows.map((r) => r.area))].sort(coll.compare));
+    fillSelect('#outFiltN', [...new Set(S.outRows.filter((r) => !F.a || r.area === F.a).map((r) => r.npp))].sort(coll.compare));
+    fillSelect('#outSku', skuOrder(S.outRows.map((r) => ({ sku: r.sku, split: r.split, t1: 0 }))));
+    const rows = S.outRows.filter(keep);
+    // tổng: theo NPP
+    const sm = (rs) => { const o = { split: 0, adj: 0, fin: 0, l3m: 0, ly: 0, n: new Set() }; rs.forEach((r) => { const x = (v) => u(v, r.sku); o.split += x(r.split); o.adj += x(oAdj(r)); o.fin += x(oFin(r)); o.l3m += x(r.l3m); o.ly += x(r.ly); if (oFin(r)) o.n.add(r.outlet); }); return o; };
+    const chip = (name, o, main) => `<div class="tchip${main ? ' main' : ''}"><div class="n">${esc(name)}</div><div class="v">${fn(o.fin)}</div><div class="d"><div class="adjl">${nf0.format(o.n.size)} outlet${Math.round(o.adj) ? ` · Adjust ${fs(o.adj)}` : ''}</div><div class="gl"><span>vs L3M</span><b class="${(E.growth(o.fin, o.l3m) || 0) < 0 ? 'dn' : 'up'}">${fp(E.growth(o.fin, o.l3m))}</b></div><div class="gl"><span>vs LY</span><b class="${(E.growth(o.fin, o.ly) || 0) < 0 ? 'dn' : 'up'}">${fp(E.growth(o.fin, o.ly))}</b></div></div></div>`;
+    const npps = [...new Set(rows.map((r) => r.npp))];
+    const tEl = $('#outTot'); tEl.style.gridTemplateColumns = `repeat(${npps.length + 1}, minmax(140px, 1fr))`;
+    tEl.innerHTML = chip('Total Target Outlet', sm(rows), true) + npps.map((n) => chip(n, sm(rows.filter((r) => r.npp === n)))).join('');
+    // cảnh báo
+    const bad = outChecks().filter((x) => (!F.n || x.npp === F.n) && (!F.s || x.sku === F.s)); const tips = res.tips.filter((t) => (!F.a || t.area === F.a));
+    const short = tips.filter((t) => tipFin(t) < t.T); const un = res.unassigned.filter((x) => !F.n || x.npp === F.n);
+    const al = $('#outAlert'); al.hidden = false; const msg = [];
+    if (bad.length) msg.push(`<b>${bad.length} dòng NPP × SKU</b> có tổng Adjust outlet chưa về 0: ` + bad.slice(0, 10).map((x) => `${esc(x.npp)} · ${esc(x.sku)} (${x.d > 0 ? '+' : ''}${nf0.format(x.d)})`).join(', ') + (bad.length > 10 ? '…' : ''));
+    if (short.length) msg.push(`<b>${short.length} outlet TIP</b> chưa đủ Target TIP (Target NPP của SKU không đủ hoặc do Adjust).`);
+    if (un.length) msg.push(`<b>${un.length} dòng chưa phân bổ được</b> xuống outlet: ` + un.slice(0, 6).map((x) => `${esc(x.npp)} · ${esc(x.sku)} · ${x.ch} ${nf0.format(x.v)} (${esc(x.why)})`).join('; ') + (un.length > 6 ? '…' : ''));
+    if (msg.length) { al.className = 'alert'; al.innerHTML = msg.join('<br>'); }
+    else { al.className = 'alert ok'; al.textContent = `Tổng Target outlet khớp Target NPP tổng${tips.length ? `; ${tips.length} outlet TIP đều đủ Target TIP` : ''}.`; }
+    // tổng hợp NPP × kênh
+    const tgt = {}; S.nppRows.forEach((r) => { const x = (v) => u(v || 0, r.sku); const o = tgt[r.npp] || (tgt[r.npp] = { GT: 0, MONT: 0, Ecom: 0, CP: 0 }); o.GT += x(nFin(r)); o.MONT += x(r.mont); o.Ecom += x(r.ecom); o.CP += x(r.cp); });
+    const tipBy = {}; tips.forEach((t) => t.npps.forEach((x) => { const o = tipBy[x.npp] || (tipBy[x.npp] = { n: 0, T: 0 }); o.n++; o.T += x.T; }));
+    let h = '<thead><tr><th class="l">Area</th><th class="l">NPP</th><th class="l">Kênh</th><th>Target NPP</th><th>Target Split</th><th>Adjust (+/-)</th><th class="grp">Target Outlet</th><th>Lệch</th><th>Số outlet</th><th>Outlet TIP</th><th>Target TIP</th><th>SO L3M</th><th>SO LY</th><th>vs L3M</th><th>vs LY</th></tr></thead><tbody>';
+    const line = (a, n, ch, T, o, tipO, cls) => { const d = Math.round(o.fin - T); return `<tr class="${cls || ''}${d && S.unit === 'case' ? ' bad' : ''}"><td class="l">${esc(a)}</td><td class="l">${esc(n)}</td><td class="l">${esc(ch)}</td><td>${fn(T)}</td><td>${fn(o.split)}</td><td>${fs(o.adj)}</td><td><b>${fn(o.fin)}</b></td><td>${S.unit === 'case' ? fs(d) : '–'}</td><td>${nf0.format(o.n.size)}</td><td>${tipO ? nf0.format(tipO.n) : '–'}</td><td>${tipO ? fn(tipO.T) : '–'}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gcell(E.growth(o.fin, o.l3m))}${gcell(E.growth(o.fin, o.ly))}</tr>`; };
+    npps.forEach((n) => {
+      const rn = rows.filter((r) => r.npp === n); const a = rn[0].area; const tg = tgt[n] || {};
+      CHS.forEach((ch) => { if (F.c && F.c !== ch) return; const rc = rn.filter((r) => r.ch === ch); if (!rc.length && !tg[ch]) return; h += line(a, n, ch, F.s ? sumT(n, F.s, ch) : tg[ch] || 0, sm(rc), ch === 'GT' ? tipBy[n] : null); });
+      h += line(a, n, 'Tổng NPP', F.s ? CHS.reduce((x, ch) => x + (F.c && F.c !== ch ? 0 : sumT(n, F.s, ch)), 0) : CHS.reduce((x, ch) => x + (F.c && F.c !== ch ? 0 : tg[ch] || 0), 0), sm(rn), tipBy[n], 'sub');
+    });
+    $('#outSum').innerHTML = h + '</tbody>';
+    // outlet TIP
+    const tl = tips.filter((t) => !F.n || t.npps.some((x) => x.npp === F.n)).filter((t) => !F.q || t.oid.toLowerCase().includes(F.q) || String(t.name || '').toLowerCase().includes(F.q));
+    tl.sort((x, y) => (tipFin(x) - x.T) - (tipFin(y) - y.T) || y.T - x.T);
+    $('#outTipNote').textContent = tips.length ? `${tips.length} outlet · Target TIP ${nf0.format(tips.reduce((a, t) => a + t.T, 0))} case · ${short.length ? short.length + ' outlet chưa đủ' : 'đều đủ TIP'}` : 'Chưa có file Target TIP cho tháng này';
+    $('#outTipTbl').innerHTML = tips.length ? `<thead><tr><th class="l">Outlet</th><th class="l">Tên outlet</th><th class="l">Area</th><th class="l">NPP</th><th>Target TIP</th><th>Target Outlet</th><th>Chênh</th><th class="l">Xác định NPP</th><th class="l">Cơ cấu SKU</th></tr></thead><tbody>` +
+      tl.map((t) => { const f = tipFin(t); const d = f - t.T; return `<tr class="${d < 0 ? 'bad' : ''}"><td class="l">${esc(t.oid)}</td><td class="l">${esc(t.name || '')}</td><td class="l">${esc(t.area)}</td><td class="l">${esc(t.npps.map((x) => x.npp).join(', ') || '–')}</td><td>${nf0.format(t.T)}</td><td><b>${nf0.format(f)}</b></td><td>${d ? (d > 0 ? '+' : '') + nf0.format(d) : '–'}</td><td class="l">${esc(t.miss || t.how)}</td><td class="l">${esc([...new Set(t.npps.map((x) => x.mixHow))].join(', '))}</td></tr>`; }).join('') + '</tbody>' : '';
+    renderOutletDetail();
+  }
+  const tipFin = (t) => S.outRows.reduce((a, r) => a + (r.outlet === t.oid && r.ch === 'GT' ? oFin(r) : 0), 0);
+  function sumT(n, sku, ch) { const r = S.nppRows.find((x) => x.npp === n && x.sku === sku); if (!r) return 0; const v = ch === 'GT' ? nFin(r) : ch === 'MONT' ? r.mont || 0 : ch === 'Ecom' ? r.ecom || 0 : r.cp || 0; return u(v, sku); }
+  function renderOutletDetail() {
+    if (!S.outRes) return; const { fn: keep } = outFilter(); const st = S.sortO;
+    const rows = S.outRows.filter(keep); let body = ''; let shown = 0; const lim = S.outLimit;
+    const val = (r, k) => ({ split: u(r.split, r.sku), adj: u(oAdj(r), r.sku), fin: u(oFin(r), r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku), tip: r.tip, gL: E.growth(oFin(r), r.l3m) ?? -Infinity, gY: E.growth(oFin(r), r.ly) ?? -Infinity, outlet: r.outlet, name: r.name || '', ch: r.ch }[k]);
+    const groups = new Map(); rows.forEach((r) => { const g = K(r.area, r.npp, r.sku); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(r); });
+    for (const [g, rs0] of groups) {
+      if (shown >= lim) break;
+      const rs = st && st.k in { split: 1, adj: 1, fin: 1, l3m: 1, ly: 1, tip: 1, gL: 1, gY: 1, outlet: 1, name: 1, ch: 1 } ? sortBy(rs0, (r) => val(r, st.k), st.d) : rs0;
+      const take = rs.slice(0, Math.max(0, lim - shown)); shown += take.length;
+      body += take.map((r) => { const k = K(r.area, r.npp, r.sku, r.outlet); const o = { fin: u(oFin(r), r.sku), l3m: u(r.l3m, r.sku), ly: u(r.ly, r.sku) };
+        return `<tr data-k="${esc(k)}"><td class="l">${esc(r.npp)}</td><td class="l">${esc(r.outlet)}</td><td class="l oname" title="${esc(r.seg || '')}">${esc(r.name || '')}</td><td class="l">${esc(r.ch)}</td><td>${r.tip ? nf0.format(r.tip) : ''}</td><td class="l"><b>${esc(r.sku)}</b></td><td>${fn(u(r.split, r.sku))}</td>${adjInput(k, oAdj(r), k in S.outAdj, 'OUTLET', r.sku)}<td class="fin">${fn(o.fin)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gcell(E.growth(o.fin, o.l3m))}${gcell(E.growth(o.fin, o.ly))}</tr>`; }).join('');
+      if (take.length === rs.length) {
+        const [a, n, sku] = g.split('\t'); const all = S.outRows.filter((r) => r.npp === n && r.sku === sku); const net = all.reduce((x, r) => x + oAdj(r), 0);
+        const o = { split: 0, fin: 0, l3m: 0, ly: 0 }; rs.forEach((r) => { o.split += u(r.split, r.sku); o.fin += u(oFin(r), r.sku); o.l3m += u(r.l3m, r.sku); o.ly += u(r.ly, r.sku); });
+        const bad = Math.round(net) !== 0; void a;
+        body += `<tr class="grp ${bad ? 'bad' : ''}"><td class="l" colspan="6">Tổng ${esc(n)} · ${esc(sku)}${rs.length < all.length ? ' (theo lọc)' : ''}${bad ? ' · Adjust chưa về 0' : ''}</td><td>${fn(o.split)}</td><td class="adjsum">${fs(S.unit === 'hl' ? u(net, sku) : net)}</td><td>${fn(o.fin)}</td><td>${fn(o.l3m)}</td><td>${fn(o.ly)}</td>${gcell(E.growth(o.fin, o.l3m))}${gcell(E.growth(o.fin, o.ly))}</tr>`;
+      }
+    }
+    $('#outDet').innerHTML = `<thead><tr>${sortHead([['NPP', 'npp', 'l'], ['Outlet', 'outlet', 'l'], ['Tên outlet', 'name', 'l'], ['Kênh', 'ch', 'l'], ['Target TIP', 'tip'], ['ShortCode', 'sku', 'l'], ['Target Split', 'split'], ['Adjust (+/-)', 'adj'], ['Target Outlet', 'fin'], ['SO L3M', 'l3m'], ['SO LY', 'ly'], ['vs L3M', 'gL'], ['vs LY', 'gY']], st)}</tr></thead><tbody>${body || '<tr><td class="l muted" colspan="13">Không có dòng phù hợp bộ lọc</td></tr>'}</tbody>`;
+    $('#outMore').innerHTML = rows.length > shown ? `<span class="muted small">Đang hiện ${nf0.format(shown)} / ${nf0.format(rows.length)} dòng.</span> <button class="btn ghost sm">Hiện thêm 500 dòng</button> <span class="muted small">Dùng bộ lọc Distributor, SKU hoặc tìm outlet để thu gọn.</span>` : rows.length ? `<span class="muted small">${nf0.format(rows.length)} dòng</span>` : '';
+    freezeOut();
+  }
+  // cố định 3 cột đầu (NPP, Outlet, Tên outlet)
+  function freezeOut() {
+    const t = $('#outDet'); if (!t || !t.tHead || !t.offsetParent) return;
+    const ths = [...t.tHead.rows[0].cells]; const off = [0]; ths.forEach((c, i) => (off[i + 1] = off[i] + c.offsetWidth));
+    const n = t.parentElement.clientWidth < 700 ? 2 : 3;
+    [...t.rows].forEach((tr) => { let col = 0; [...tr.cells].forEach((td) => { const span = td.colSpan || 1; if (col < n) { td.classList.add('frz'); td.style.left = off[col] + 'px'; if (col + span >= n) td.classList.add('frz-last'); } else { td.classList.remove('frz', 'frz-last'); td.style.left = ''; } col += span; }); });
+  }
+
+  /* ---- Xuất Outlet: tổng quan NPP × kênh, outlet TIP, chi tiết outlet × SKU (có công thức) ---- */
+  function exportOutlet() {
+    if (S.outStale || !S.outRes) computeOutlet(); if (!S.outRes) return toast('Chưa có dữ liệu outlet');
+    const wb = XLSX.utils.book_new(); const H0 = 3, r0 = H0 + 2; const rows = S.outRows;
+    const det = titleRows('Chi tiết Target Outlet × SKU');
+    // A Area B NPP C Outlet D Tên E Segment F Kênh G TIP H SKU I Split J Adjust K Final L L3M M LY N vs L3M O vs LY
+    det.push(hdr(['Area', 'NPP', 'Outlet Code', 'Tên outlet', 'Segment', 'Kênh', 'Target TIP (outlet)', 'ShortCode', 'Target Split', 'Adjust (+/-)', 'Target Outlet', 'SO L3M', 'SO LY', 'vs L3M', 'vs LY'], [10]));
+    rows.forEach((r, i) => { const R = r0 + i, adj = oAdj(r), fin = r.split + adj;
+      det.push([{ v: r.area, s: XS.text }, { v: r.npp, s: XS.text }, { v: r.outlet, s: XS.text }, { v: r.name || '', s: XS.text }, { v: r.seg || '', s: XS.text }, { v: r.ch, s: XS.text }, r.tip ? cN(r.tip) : '', { v: r.sku, s: XS.bold }, cN(r.split), cN(adj, XS.adj, ADJF), cF(`I${R}+J${R}`, fin, XS.fin), { v: Math.round(r.l3m * 10) / 10, z: NUMF, s: XS.cell }, cN(r.ly), pctF(`K${R}`, `L${R}`, gv(fin, r.l3m)), pctF(`K${R}`, `M${R}`, gv(fin, r.ly))]); });
+    const rL = r0 + rows.length - 1; const rng = (c) => `ChiTiet_Outlet!$${c}$${r0}:$${c}$${rL}`;
+    const sum = titleRows('Tổng quan Target Outlet theo Distributor × Kênh');
+    sum.push(hdr(['Area', 'NPP', 'Kênh', 'Target NPP', 'Target Split', 'Adjust (+/-)', 'Target Outlet', 'Lệch', 'SO L3M', 'SO LY', 'vs L3M', 'vs LY'], [6]));
+    const tg = {}; S.nppRows.forEach((r) => { const o = tg[r.npp] || (tg[r.npp] = { area: r.area, GT: 0, MONT: 0, Ecom: 0, CP: 0 }); o.GT += nFin(r); o.MONT += r.mont || 0; o.Ecom += r.ecom || 0; o.CP += r.cp || 0; });
+    let R = r0;
+    Object.keys(tg).sort(coll.compare).forEach((n) => {
+      const first = R;
+      CHS.forEach((ch) => { if (!tg[n][ch] && !rows.some((r) => r.npp === n && r.ch === ch)) return; const cr = `${rng('B')},"${n}",${rng('F')},"${ch}"`;
+        sum.push([{ v: tg[n].area, s: XS.text }, { v: n, s: XS.text }, { v: ch, s: XS.text }, cN(tg[n][ch]), cF(`SUMIFS(${rng('I')},${cr})`), cF(`SUMIFS(${rng('J')},${cr})`, undefined, XS.adj, ADJF), cF(`SUMIFS(${rng('K')},${cr})`, undefined, XS.bold), cF(`G${R}-D${R}`, undefined, XS.cell, ADJF), cF(`SUMIFS(${rng('L')},${cr})`), cF(`SUMIFS(${rng('M')},${cr})`), pctF(`G${R}`, `I${R}`), pctF(`G${R}`, `J${R}`)]); R++; });
+      sum.push([{ v: tg[n].area, s: XS.sub }, { v: n, s: XS.sub }, { v: 'Tổng NPP', s: XS.sub }, ...['D', 'E', 'F', 'G', 'H', 'I', 'J'].map((c) => cF(`SUM(${c}${first}:${c}${R - 1})`, undefined, XS.sub, c === 'F' || c === 'H' ? ADJF : NUMF)), pctF(`G${R}`, `I${R}`, '', XS.sub), pctF(`G${R}`, `J${R}`, '', XS.sub)]); R++;
+    });
+    const tips = S.outRes.tips; const tipS = titleRows('Outlet TIP: Target Outlet phải ≥ Target TIP');
+    tipS.push(hdr(['Outlet Code', 'Tên outlet', 'Area', 'NPP', 'Target TIP', 'Target Outlet (GT)', 'Chênh', 'Xác định NPP', 'Cơ cấu SKU'], [5]));
+    tips.forEach((t, i) => { const RR = r0 + i; tipS.push([{ v: t.oid, s: XS.text }, { v: t.name || '', s: XS.text }, { v: t.area, s: XS.text }, { v: t.npps.map((x) => x.npp).join(', '), s: XS.text }, cN(t.T), cF(`SUMIFS(${rng('K')},${rng('C')},$A${RR},${rng('F')},"GT")`, tipFin(t), XS.bold), cF(`F${RR}-E${RR}`, undefined, XS.cell, ADJF), { v: t.miss || t.how, s: XS.text }, { v: [...new Set(t.npps.map((x) => x.mixHow))].join(', '), s: XS.text }]); });
+    XLSX.utils.book_append_sheet(wb, sheetOf(sum, [10, 8, 10, 12, 12, 11, 13, 10, 12, 11, 9, 9], H0), 'TongQuan_Outlet');
+    if (tips.length) XLSX.utils.book_append_sheet(wb, sheetOf(tipS, [12, 34, 9, 9, 11, 14, 9, 22, 26], H0), 'Outlet_TIP');
+    XLSX.utils.book_append_sheet(wb, sheetOf(det, [9, 7, 12, 34, 18, 7, 10, 10, 11, 11, 12, 10, 10, 9, 9], H0), 'ChiTiet_Outlet');
+    if (S.outRes.unassigned.length) { const ua = [hdr(['NPP', 'ShortCode', 'Kênh', 'Số chưa phân bổ', 'Lý do'])]; S.outRes.unassigned.forEach((x) => ua.push([{ v: x.npp, s: XS.text }, { v: x.sku, s: XS.bold }, { v: x.ch, s: XS.text }, cN(x.v), { v: x.why, s: XS.text }])); XLSX.utils.book_append_sheet(wb, sheetOf(ua, [8, 11, 8, 15, 40]), 'Chua_phan_bo'); }
+    wb.Workbook = { CalcPr: { fullCalcOnLoad: true } };
+    XLSX.writeFile(wb, fileName('Outlet')); toast('Đã xuất file Excel');
+  }
+
   onSortClick('#areaDet', 'sortA', renderAreaDetail);
   onSortClick('#nppDet', 'sortN', renderNppDetail);
 
   /* ---------- wiring ---------- */
-  bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO');
+  bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO'); bindFile('#fTip', 'tip', 'sTip');
   $('#optRegionKind').addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); });
+  $('#optHot').addEventListener('change', () => { S.outStale = true; renderOutlet(); scheduleSave(); });
   ['#optSegment', '#optKeep', '#optMap', '#optMontSku', '#optMontBase'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); }));
   $('#optAreaKind').addEventListener('change', () => { S.nppAdj = {}; recompute(); scheduleSave(); });
-  $$('.tab').forEach((b) => b.addEventListener('click', () => { $$('.tab').forEach((x) => x.classList.toggle('on', x === b)); $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab)); ['#areaSum', '#areaDet', '#nppSum', '#nppDet'].forEach(freeze); }));
+  $$('.tab').forEach((b) => b.addEventListener('click', () => { $$('.tab').forEach((x) => x.classList.toggle('on', x === b)); $$('.pane').forEach((p) => p.classList.toggle('on', p.id === 'pane-' + b.dataset.tab)); ['#areaSum', '#areaDet', '#nppSum', '#nppDet'].forEach(freeze); if (b.dataset.tab === 'outlet') renderOutlet(); }));
   $$('#unit button').forEach((b) => b.addEventListener('click', () => { $$('#unit button').forEach((x) => x.classList.toggle('on', x === b)); S.unit = b.dataset.u; renderAll(); }));
   $('#srcToggle').addEventListener('change', (e) => { if (e.target.checked && !S.raw.areaExt) { toast('Chưa có file Target Area: nạp ở thẻ 1. Raw Data'); } S.src = e.target.checked ? 'file' : 'tab'; S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); });
   $('#coFiltA').addEventListener('change', renderCoDetail); $('#coFiltN').addEventListener('change', renderCoDetail); $('#coSku').addEventListener('input', renderCoDetail); $('#coOnly').addEventListener('change', renderCoDetail);
@@ -1054,12 +1247,19 @@
   $('#coClear').addEventListener('click', () => { S.co = {}; S.raw.coName = null; S.nppAdj = {}; recompute(); scheduleSave(); toast('Đã xoá số CP/Ecom'); });
   $('#coTpl').addEventListener('click', () => { if (!S.ctx) return toast('Cần nạp Target M-1 và Sale Out trước'); try { exportTemplate(); } catch (e) { toast('Lỗi: ' + e.message); } });
   $('#areaReset').addEventListener('click', () => { S.areaAdj = {}; S.nppAdj = {}; computeNpp(); renderAll(); scheduleSave(); toast('Đã đặt lại Adjust Area'); });
-  $('#nppReset').addEventListener('click', () => { S.nppAdj = {}; computeNpp(); renderNpp(); scheduleSave(); toast('Đã đặt lại Adjust Distributor'); });
+  $('#outDet').addEventListener('change', (e) => onAdj(e, 'outlet'));
+  $('#outReset').addEventListener('click', () => { if (!confirm('Đặt lại toàn bộ Adjust outlet về 0?')) return; Object.keys(S.outAdj).forEach((k) => S.user && S.dirty.add('OUTLET|' + k)); S.outAdj = {}; renderOutlet(true); scheduleSave(); syncStatus(); toast('Đã đặt lại Adjust outlet'); });
+  ['#outFiltA', '#outFiltN', '#outFiltC', '#outSku', '#outTip'].forEach((x) => $(x).addEventListener('change', () => { if (x === '#outFiltA') $('#outFiltN').value = ''; S.outLimit = 300; renderOutlet(true); }));
+  let outQT = null; $('#outQ').addEventListener('input', () => { clearTimeout(outQT); outQT = setTimeout(() => { S.outLimit = 300; renderOutlet(true); }, 250); });
+  $('#outClearF').addEventListener('click', () => { ['#outFiltA', '#outFiltN', '#outFiltC', '#outSku', '#outTip', '#outQ'].forEach((x) => ($(x).value = '')); S.outLimit = 300; renderOutlet(true); });
+  $('#outMore').addEventListener('click', (e) => { if (e.target.closest('button')) { S.outLimit += 500; renderOutletDetail(); } });
+  onSortClick('#outDet', 'sortO', renderOutletDetail);
+  $('#nppReset').addEventListener('click', () => { S.nppAdj = {}; computeNpp(); renderNpp(); S.outStale = true; renderOutlet(); scheduleSave(); toast('Đã đặt lại Adjust Distributor'); });
   $('#btnExport').addEventListener('click', (e) => { e.stopPropagation(); const m = $('#exportMenu'); m.hidden = !m.hidden; const asm = !!(S.user && S.user.role === 'ASM'); $('#expArea').hidden = asm; $('#expAll').hidden = asm; });
   document.addEventListener('click', () => ($('#exportMenu').hidden = true));
   $('#exportMenu').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-exp]'); if (!b) return;
-    try { const k = b.dataset.exp; if (S.user && S.user.role === 'ASM' && k !== 'npp') return toast('Tài khoản ASM chỉ xuất được Distributor'); if (k === 'all') exportAll(); else exportLevel(k); } catch (err) { toast('Lỗi xuất file: ' + err.message); }
+    try { const k = b.dataset.exp; if (S.user && S.user.role === 'ASM' && k !== 'npp' && k !== 'outlet') return toast('Tài khoản ASM chỉ xuất được Distributor và Outlet'); if (k === 'all') exportAll(); else if (k === 'outlet') exportOutlet(); else exportLevel(k); } catch (err) { toast('Lỗi xuất file: ' + err.message); }
   });
 
   $('#monthM').addEventListener('change', (e) => {

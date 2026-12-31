@@ -6,7 +6,7 @@
  * Sheet:
  *   Users     : Username | Password | Role (ADMIN/RCM/ASM) | Area (ASM: Area phụ trách, nhiều Area cách nhau dấu phẩy) | Name | Active (TRUE/FALSE)
  *   Snapshots : Month | Part | Data | PublishedBy | PublishedAt   (bản phát hành, chia nhỏ JSON)
- *   Adjust    : Month | Level (AREA/NPP) | Area | NPP | SKU | Value | UpdatedBy | UpdatedAt
+ *   Adjust    : Month | Level (AREA/NPP/OUTLET) | Area | NPP | SKU (OUTLET: SKU@OutletCode) | Value | UpdatedBy | UpdatedAt
  *   Log       : Time | User | Role | Month | Level | Area | NPP | SKU | Old | New
  */
 
@@ -112,10 +112,23 @@ function months_(user) {
 }
 
 /* lọc bản phát hành theo phạm vi ASM */
+/* dữ liệu outlet: chỉ giữ NPP thuộc Area của ASM */
+function scopeOut_(out, npps) {
+  if (!out || !out.base) return out;
+  const b = out.base; const keep = {}; npps.forEach((n) => (keep[n] = 1));
+  const oMap = {}, nMap = {}, sMap = {}; const o = [], np = [], sk = [];
+  const oi = (i) => { if (oMap[i] == null) { oMap[i] = o.length; o.push(b.o[i]); } return oMap[i]; };
+  const ni = (n) => { if (nMap[n] == null) { nMap[n] = np.length; np.push(n); } return nMap[n]; };
+  const si = (x) => { if (sMap[x] == null) { sMap[x] = sk.length; sk.push(x); } return sMap[x]; };
+  const bb = []; (b.b || []).forEach((r) => { const n = b.npps[r[1]]; if (keep[n]) bb.push([oi(r[0]), ni(n), si(b.skus[r[2]]), r[3], r[4]]); });
+  const mw = []; (b.mw || []).forEach((r) => { const n = b.npps[r[1]]; if (keep[n]) mw.push([oi(r[0]), ni(n), si(b.skus[r[2]]), r[3]]); });
+  const hist = {}; Object.keys(b.hist || {}).forEach((k) => { if (keep[b.hist[k]]) hist[k] = b.hist[k]; });
+  return Object.assign({}, out, { base: Object.assign({}, b, { o, npps: np, skus: sk, b: bb, mw, hist }) });
+}
 function scopeSnap_(user, s) {
   if (user.role !== 'ASM') return s;
   const ok = (r) => user.areas.indexOf(r.area) >= 0;
-  return Object.assign({}, s, { areaRows: (s.areaRows || []).filter(ok), plan: (s.plan || []).filter(ok), co: (s.co || []).filter(ok), areaFile: s.areaFile ? Object.keys(s.areaFile).filter((k) => user.areas.indexOf(k.split('\t')[0]) >= 0).reduce((o, k) => { o[k] = s.areaFile[k]; return o; }, {}) : s.areaFile, areas: (s.areas || []).filter((a) => user.areas.indexOf(a) >= 0) });
+  return Object.assign({}, s, { areaRows: (s.areaRows || []).filter(ok), plan: (s.plan || []).filter(ok), co: (s.co || []).filter(ok), areaFile: s.areaFile ? Object.keys(s.areaFile).filter((k) => user.areas.indexOf(k.split('\t')[0]) >= 0).reduce((o, k) => { o[k] = s.areaFile[k]; return o; }, {}) : s.areaFile, areas: (s.areas || []).filter((a) => user.areas.indexOf(a) >= 0), out: scopeOut_(s.out && Object.assign({}, s.out, { tip: Object.keys((s.out && s.out.tip) || {}).filter((o) => user.areas.indexOf((s.out.tipArea || {})[o]) >= 0).reduce((x, o) => { x[o] = s.out.tip[o]; return x; }, {}) }), (s.plan || []).filter(ok).reduce((a, p) => a.concat((p.npps || []).map((x) => x.npp)), [])) });
 }
 function adjRows_(month) {
   return sheet_(SH.adj).getDataRange().getValues().slice(1).filter((r) => Number(r[0]) === month)
@@ -138,15 +151,15 @@ function sync_(user, req) {
     const idx = {}; for (let i = 1; i < vals.length; i++) if (Number(vals[i][0]) === month) idx[[vals[i][1], vals[i][2], vals[i][3], vals[i][4]].join('|')] = i;
     const logs = []; const appendRows = []; const del = [];
     changes.forEach((c) => {
-      const level = c.level === 'AREA' ? 'AREA' : 'NPP';
-      const okRole = user.role === 'ADMIN' || user.role === 'RCM' || (user.role === 'ASM' && level === 'NPP' && inScope_(user, c.area));
+      const level = c.level === 'AREA' ? 'AREA' : c.level === 'OUTLET' ? 'OUTLET' : 'NPP';
+      const okRole = user.role === 'ADMIN' || user.role === 'RCM' || (user.role === 'ASM' && level !== 'AREA' && inScope_(user, c.area));
       if (!okRole) { rejected.push(c); return; }
-      const key = [level, c.area, level === 'NPP' ? c.npp : '', c.sku].join('|'); const v = Math.round(Number(c.value) || 0);
+      const key = [level, c.area, level !== 'AREA' ? c.npp : '', c.sku].join('|'); const v = Math.round(Number(c.value) || 0);
       const i = idx[key]; const old = i != null ? Number(vals[i][5]) || 0 : 0;
       if (old === v) return;
       if (i != null) { if (v) sh.getRange(i + 1, 6, 1, 3).setValues([[v, user.u, now]]); else del.push(i + 1); }
-      else if (v) appendRows.push([month, level, c.area, level === 'NPP' ? c.npp : '', c.sku, v, user.u, now]);
-      logs.push([now, user.u, user.role, month, level, c.area, level === 'NPP' ? c.npp : '', c.sku, old, v]); applied++;
+      else if (v) appendRows.push([month, level, c.area, level !== 'AREA' ? c.npp : '', c.sku, v, user.u, now]);
+      logs.push([now, user.u, user.role, month, level, c.area, level !== 'AREA' ? c.npp : '', c.sku, old, v]); applied++;
     });
     if (appendRows.length) sh.getRange(sh.getLastRow() + 1, 1, appendRows.length, 8).setValues(appendRows);
     del.sort((a, b) => b - a).forEach((r) => sh.deleteRow(r));
