@@ -82,5 +82,7 @@ Developed by Ta Thi Thu Minh
 
 - Chia Target NPP xuống outlet theo từng kênh: GT (Target GT), MONT (theo file MONT từng outlet), Ecom (outlet Shopee/Lazada), CP (outlet Company/Office còn lại), trọng số là Sale Out L3M của outlet.
 - Outlet có Target TIP (file "Target TIP outlet" ở thẻ 1, cột tháng dạng 202701) được chia trước, tách SKU theo cơ cấu L3M của chính outlet; outlet chưa có lịch sử mua hàng dùng cơ cấu hot SKU của NPP (Thiết lập → Hot SKU). Phần GT còn lại chia cho các outlet khác.
+- CP không chia xuống outlet: số CP của mỗi NPP × SKU để tổng ở mã CP_Tong. Outlet TIP nhận đúng số TIP.
+- File Relationship MDM (tuỳ chọn): outlet VOS (outlet con lấy hàng qua SubD) không được chia số, vì Sale Out của SubD cha đã gồm phần này.
 - Adjust cấp outlet (+/-), tổng Adjust của mỗi NPP × SKU phải về 0. Admin, RCM, ASM (Area của mình) đều chỉnh và Đồng bộ được.
 - Máy chủ cần bản `server/Code.gs` mới (cấp Adjust OUTLET, lọc dữ liệu outlet theo Area của ASM).

@@ -253,3 +253,4 @@ th.sortable:hover .sar{opacity:.9}
 td.oname{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #outSum tr.bad td{background:#FDF0F0}
 #pane-outlet .fbar input[type=search]{min-width:160px}
+tr.muted-row td{color:#5F6B5F;background:#F6F8F4}

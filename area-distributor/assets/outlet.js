@@ -32,6 +32,25 @@
     throw new Error('Không tìm thấy cột "Outlet Code" trong file TIP.');
   }
 
+  /* File Relationship MDM: OutletID | Customer_Name | Relationship Type (VDO/VOS) | ParentID | ParentName
+   * VOS = outlet con lấy hàng qua SubD (số đã nằm trong Sale Out của SubD cha) → không chia số */
+  function parseMDM(aoa) {
+    for (let i = 0; i < Math.min(aoa.length, 30); i++) {
+      const row = (aoa[i] || []).map((x) => norm(x));
+      const jO = row.indexOf('outletid'), jT = row.indexOf('relationship type'), jP = row.indexOf('parentid');
+      if (jO < 0 || jT < 0 || jP < 0) continue;
+      const jN = row.indexOf('customer_name'), jPN = row.indexOf('parentname'), jA = row.indexOf('area_name');
+      const vos = {}; let n = 0; const areas = new Set();
+      for (let r = i + 1; r < aoa.length; r++) {
+        const rr = aoa[r]; if (!rr) continue; const o = idOf(rr[jO]); if (!o) continue; n++;
+        if (jA >= 0 && rr[jA]) areas.add(String(rr[jA]).trim());
+        if (norm(rr[jT]) === 'vos') vos[o] = { parent: idOf(rr[jP]), parentName: jPN >= 0 ? String(rr[jPN] || '').trim() : '', name: jN >= 0 ? String(rr[jN] || '').trim() : '' };
+      }
+      return { vos, n, areas: [...areas] };
+    }
+    throw new Error('File Relationship MDM cần các cột OutletID, Relationship Type, ParentID.');
+  }
+
   /* Gom Sale Out theo NPP × Outlet × SKU (L3M, LY) và thông tin outlet.
    * opts: { L3M, LY, mapping, segment, ecomKeywords, montOutlets:Set, mont:[{outlet,npp,sku,v,name}] } */
   function buildOutBase(so, opts) {
@@ -90,7 +109,9 @@
     // base theo NPP
     const B = {}; // npp -> {rows:[{oi,sku,l3,ly}], bySku:{sku:[...]}, byO:{oi:{sku:l3}}}
     const getB = (n) => B[n] || (B[n] = { bySku: {}, byO: {}, lyOf: {} });
+    const vos = opts.vos || {}; // outlet con của SubD: không chia số
     base.b.forEach(([oi, ni, si, l3, ly]) => {
+      if (vos[o[oi][0]]) return;
       const n = base.npps[ni], s = base.skus[si]; const g = getB(n);
       (g.bySku[s] = g.bySku[s] || []).push(oi); (g.byO[oi] = g.byO[oi] || {})[s] = l3; g.lyOf[oi + '\t' + s] = ly;
     });
@@ -105,6 +126,7 @@
     Object.keys(tip || {}).forEach((oid) => {
       const T = Math.round(tip[oid] || 0); if (!(T > 0)) return;
       let oi = oIdx.get(oid); const area = (tipArea && tipArea[oid]) || (oi != null ? o[oi][4] : '');
+      if (vos[oid]) { if (area && !areaNpps[area]) return; tipList.push({ oi: -1, oid, area, T, npps: [], how: 'Outlet con SubD', vos: vos[oid], got: 0, name: vos[oid].name }); return; }
       if (oi == null) { oi = o.length; o.push([oid, '', '', 'GT', area]); oIdx.set(oid, oi); }
       // NPP: theo Sale Out L3M của outlet (kênh bất kỳ); không có → NPP mua gần nhất; không có → NPP lớn nhất của Area
       const byN = {}; Object.keys(B).forEach((n) => { const x = B[n].byO[oi]; if (x) byN[n] = sum(Object.values(x)); });
@@ -187,9 +209,9 @@
       const ox = o[r.oi];
       rows.push({ area: nppArea[r.npp] || ox[4], npp: r.npp, outlet: ox[0], name: ox[1], seg: ox[2], ch: r.ch || ox[3], sku: r.sku, split: r.split, l3m: l3, ly, tip: tip && tip[ox[0]] ? tip[ox[0]] : 0 });
     });
-    tipList.forEach((t) => { t.got = sum(t.npps.map((x) => x.got || 0)); t.name = o[t.oi][1]; t.seg = o[t.oi][2]; });
+    tipList.forEach((t) => { if (t.vos) return; t.got = sum(t.npps.map((x) => x.got || 0)); t.name = o[t.oi][1]; t.seg = o[t.oi][2]; });
     return { rows, tips: tipList, unassigned };
   }
 
-  E.parseTIP = parseTIP; E.buildOutBase = buildOutBase; E.splitOutlet = splitOutlet; E.idOf = idOf;
+  E.parseTIP = parseTIP; E.parseMDM = parseMDM; E.buildOutBase = buildOutBase; E.splitOutlet = splitOutlet; E.idOf = idOf;
 })(typeof window !== 'undefined' ? window : globalThis);

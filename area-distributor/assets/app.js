@@ -45,7 +45,7 @@
   /* ---------- load handlers ---------- */
   const status = (id, cls, txt) => { const s = $('#' + id); s.textContent = txt; const d = s.closest('.drop'); if (d) d.className = 'drop' + (d.dataset.slim ? ' slim' : '') + (cls ? ' ' + cls : ''); };
   // thử từng sheet trong file, lấy sheet đầu tiên đọc được
-  const PARSERS = { mont: (a) => E.parseMONT(a), so: (a) => E.compactSO(a), m1: (a) => E.parseM1(a), region: (a) => E.parseAreaTarget(a, $('#optRegionKind').value), area: (a) => E.parseAreaTarget(a, $('#optAreaKind').value), co: (a) => E.parseCO(a), tip: (a) => E.parseTIP(a) };
+  const PARSERS = { mont: (a) => E.parseMONT(a), so: (a) => E.compactSO(a), m1: (a) => E.parseM1(a), region: (a) => E.parseAreaTarget(a, $('#optRegionKind').value), area: (a) => E.parseAreaTarget(a, $('#optAreaKind').value), co: (a) => E.parseCO(a), tip: (a) => E.parseTIP(a), mdm: (a) => E.parseMDM(a) };
   function pickSheet(key, input) {
     const sheets = Array.isArray(input) && input.length && input[0] && input[0].aoa ? input : [{ name: '', aoa: input || [] }];
     let firstErr = null;
@@ -54,11 +54,12 @@
     throw new Error((firstErr ? firstErr.message : 'File trống.') + (head ? ` Dòng đầu file: ${head}` : ' File không có dữ liệu.'));
   }
   function loadAoa(key, input, fname) {
-    const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO', mont: 'sMont', tip: 'sTip' }[key];
+    const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO', mont: 'sMont', tip: 'sTip', mdm: 'sMdm' }[key];
     try {
       const aoa = pickSheet(key, input);
       if (S.adminServer) leaveServerView();
       if (key === 'mont') { S.raw.mont = E.parseMONT(aoa); S.raw.montName = fname; }
+      if (key === 'mdm') { S.raw.mdm = E.parseMDM(aoa); S.raw.mdmName = fname; S.outAdj = {}; labelMdm(); S.outStale = true; renderOutlet(); scheduleSave(); return; }
       if (key === 'tip') { S.raw.tip = E.parseTIP(aoa); S.raw.tipName = fname; S.outAdj = {}; labelTip(); recompute(); scheduleSave(); return; }
       if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
       if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
@@ -84,6 +85,7 @@
   const labelM1 = () => { const m = S.raw.m1; if (m) status('sM1', 'ok', `${S.raw.m1Name || 'Target M-1'} · Target ${fm(m.month)} · ${new Set(m.rows.map((r) => r.npp)).size} NPP`); else status('sM1', '', 'Chưa chọn file'); };
   const labelTip = () => { const t = S.raw.tip; if (!t) { status('sTip', '', 'Chưa chọn file'); return; } const m = S.month; const cur = m && t.byMonth[m] ? t.byMonth[m] : null; const n = cur ? Object.keys(cur).length : 0; const v = cur ? Object.values(cur).reduce((a, b) => a + b, 0) : 0;
     status('sTip', cur ? 'ok' : 'err', `${S.raw.tipName || 'TIP'} · ${t.n} outlet · tháng ${t.months.map(fm).join(', ')}${cur ? ` · ${fm(m)}: ${nf0.format(n)} outlet, ${nf0.format(v)} case` : m ? ` · Không có cột tháng ${fm(m)}` : ''}`); };
+  const labelMdm = () => { const m = S.raw.mdm; if (!m) { status('sMdm', '', 'Chưa chọn file'); return; } status('sMdm', 'ok', `${S.raw.mdmName || 'MDM'} · ${nf0.format(m.n)} outlet · ${nf0.format(Object.keys(m.vos).length)} outlet con SubD (VOS)${m.areas.length ? ' · ' + m.areas.join(', ') : ''}`); };
   function opts() {
     const map = {};
     $('#optMap').value.split(/[,;\n]/).forEach((p) => { const m = p.split('>').map((x) => x.trim()); if (m[0] && m[1]) map[m[0]] = m[1]; });
@@ -750,7 +752,7 @@
     const R = S.raw;
     return { month: S.month, savedAt: Date.now(),
       files: { region: R.regionAoa ? { name: R.regionName, aoa: R.regionAoa } : null, m1: R.m1 ? { name: R.m1Name, data: R.m1 } : null,
-        so: R.so ? { name: R.soName, data: R.so } : null, area: R.areaAoa ? { name: R.areaName, aoa: R.areaAoa } : null, mont: R.mont ? { name: R.montName, data: R.mont } : null, tip: R.tip ? { name: R.tipName, data: R.tip } : null, co: R.coName || null },
+        so: R.so ? { name: R.soName, data: R.so } : null, area: R.areaAoa ? { name: R.areaName, aoa: R.areaAoa } : null, mont: R.mont ? { name: R.montName, data: R.mont } : null, tip: R.tip ? { name: R.tipName, data: R.tip } : null, mdm: R.mdm ? { name: R.mdmName, data: R.mdm } : null, co: R.coName || null },
       co: S.co, areaAdj: S.areaAdj, nppAdj: S.nppAdj, outAdj: S.outAdj, settings: settings() };
   }
   let saveT = null;
@@ -758,7 +760,7 @@
     if (S.viewer || !S.month || S.loading) return;
     clearTimeout(saveT); $('#saveStatus').textContent = 'Đang lưu…';
     saveT = setTimeout(() => {
-      const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || S.raw.mont || S.raw.tip || Object.keys(S.co).length;
+      const hasAny = S.raw.regionAoa || S.raw.m1 || S.raw.so || S.raw.areaAoa || S.raw.mont || S.raw.tip || S.raw.mdm || Object.keys(S.co).length;
       if (!hasAny) { $('#saveStatus').textContent = `Tháng ${fm(S.month)} chưa có source`; return; }
       dbPut(record()).then(() => { $('#saveStatus').textContent = `Đã lưu source tháng ${fm(S.month)} lúc ${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`; renderSaved(); })
         .catch((e) => { $('#saveStatus').textContent = 'Không lưu được: ' + e.message; });
@@ -773,6 +775,7 @@
     if (f.area) { S.raw.areaAoa = f.area.aoa; S.raw.areaName = f.area.name; }
     if (f.mont) { S.raw.mont = f.mont.data; S.raw.montName = f.mont.name; }
     if (f.tip) { S.raw.tip = f.tip.data; S.raw.tipName = f.tip.name; }
+    if (f.mdm) { S.raw.mdm = f.mdm.data; S.raw.mdmName = f.mdm.name; }
     if (f.co) S.raw.coName = f.co;
     S.co = (rec && rec.co) || {}; S.areaAdj = (rec && rec.areaAdj) || {}; S.nppAdj = (rec && rec.nppAdj) || {}; S.outAdj = (rec && rec.outAdj) || {};
     const st = rec && rec.settings;
@@ -780,7 +783,7 @@
       $('#optRegionKind').value = st.regionKind; $('#optAreaKind').value = st.areaKind; $('#optSegment').value = st.segment; $('#optKeep').value = st.keep; $('#optMap').value = st.map; if (st.montSku != null) $('#optMontSku').value = st.montSku; $('#optMontBase').checked = st.montBase2 != null ? !!st.montBase2 : true; if (st.hot) $('#optHot').value = st.hot;
       S.src = st.src || 'tab'; $('#srcToggle').checked = S.src === 'file';
     }
-    labelM1(); labelSO();
+    labelM1(); labelSO(); labelMdm();
     if (S.raw.coName) $('#sCO').textContent = `${S.raw.coName} · ${Object.keys(S.co).length} dòng NPP × SKU`;
   }
   function setMonth(m, load) {
@@ -1083,9 +1086,17 @@
     const hist = {}; const tips = tipNow().tip; Object.keys(tips).forEach((oid) => { if (b.hist[oid]) hist[oid] = b.hist[oid]; });
     return { v: 1, L3M: b.L3M, LY: b.LY, o: oL, npps: npL, skus: sL, b: bb, mw, hist };
   }
+  // outlet con SubD (VOS) liên quan: outlet TIP + outlet có Sale Out
+  function vosNow(base) {
+    if (S.viewer) return (S.snap && S.snap.out && S.snap.out.vos) || {};
+    const m = S.raw.mdm; if (!m) return {}; const v = {}; const t = tipNow().tip;
+    Object.keys(t).forEach((o) => { if (m.vos[o]) v[o] = m.vos[o]; });
+    if (base) base.o.forEach((x) => { if (m.vos[x[0]]) v[x[0]] = m.vos[x[0]]; });
+    return v;
+  }
   function outSnapshot() {
-    const b = outBase(); if (!b) return null; const t = tipNow();
-    return { base: trimBase(b, [...new Set(S.nppRows.map((r) => r.npp))]), tip: t.tip, tipArea: t.area, hot: hotList() };
+    const b = outBase(); if (!b) return null; const t = tipNow(); const tb = trimBase(b, [...new Set(S.nppRows.map((r) => r.npp))]);
+    return { base: tb, tip: t.tip, tipArea: t.area, hot: hotList(), vos: vosNow(tb) };
   }
   const oAdj = (r) => S.outAdj[K(r.area, r.npp, r.sku, r.outlet)] || 0;
   const oFin = (r) => r.split + oAdj(r);
@@ -1094,7 +1105,7 @@
     if (!b || !S.nppRows.length) { S.outRes = null; S.outRows = []; return; }
     const targets = S.nppRows.map((r) => ({ area: r.area, npp: r.npp, sku: r.sku, gt: nFin(r), mont: r.mont || 0, ecom: r.ecom || 0, cp: r.cp || 0 }));
     const t = tipNow(); const hot = S.viewer && S.snap && S.snap.out && S.snap.out.hot ? S.snap.out.hot : hotList();
-    S.outRes = E.splitOutlet(b, targets, t.tip, t.area, { hot });
+    S.outRes = E.splitOutlet(b, targets, t.tip, t.area, { hot, vos: vosNow(b) });
     S.outRows = S.outRes.rows;
     const w = {}; S.outRows.forEach((r) => { w[r.sku] = (w[r.sku] || 0) + r.split; });
     S.outRows.sort((a, b2) => coll.compare(a.area, b2.area) || coll.compare(a.npp, b2.npp) || (w[b2.sku] - w[a.sku]) || coll.compare(a.sku, b2.sku) || (b2.split - a.split) || (b2.l3m - a.l3m));
@@ -1134,13 +1145,14 @@
     tEl.innerHTML = chip('Total Target Outlet', sm(rows), true) + npps.map((n) => chip(n, sm(rows.filter((r) => r.npp === n)))).join('');
     // cảnh báo
     const bad = outChecks().filter((x) => (!F.n || x.npp === F.n) && (!F.s || x.sku === F.s)); const tips = res.tips.filter((t) => (!F.a || t.area === F.a));
-    const short = tips.filter((t) => tipFin(t) < t.T); const un = res.unassigned.filter((x) => !F.n || x.npp === F.n);
+    const short = tips.filter((t) => !t.vos && tipFin(t) < t.T); const vosT = tips.filter((t) => t.vos); const un = res.unassigned.filter((x) => !F.n || x.npp === F.n);
     const al = $('#outAlert'); al.hidden = false; const msg = [];
     if (bad.length) msg.push(`<b>${bad.length} dòng NPP × SKU</b> có tổng Adjust outlet chưa về 0: ` + bad.slice(0, 10).map((x) => `${esc(x.npp)} · ${esc(x.sku)} (${x.d > 0 ? '+' : ''}${nf0.format(x.d)})`).join(', ') + (bad.length > 10 ? '…' : ''));
+    if (vosT.length && !bad.length && !short.length && !un.length) { /* chỉ thông tin, không phải lỗi */ }
     if (short.length) msg.push(`<b>${short.length} outlet TIP</b> chưa đủ Target TIP (Target NPP của SKU không đủ hoặc do Adjust).`);
     if (un.length) msg.push(`<b>${un.length} dòng chưa phân bổ được</b> xuống outlet: ` + un.slice(0, 6).map((x) => `${esc(x.npp)} · ${esc(x.sku)} · ${x.ch} ${nf0.format(x.v)} (${esc(x.why)})`).join('; ') + (un.length > 6 ? '…' : ''));
     if (msg.length) { al.className = 'alert'; al.innerHTML = msg.join('<br>'); }
-    else { al.className = 'alert ok'; al.textContent = `Tổng Target outlet khớp Target NPP tổng${tips.length ? `; ${tips.length} outlet TIP đều đủ Target TIP` : ''}.`; }
+    else { al.className = 'alert ok'; al.textContent = `Tổng Target outlet khớp Target NPP tổng${tips.length - vosT.length ? `; ${tips.length - vosT.length} outlet TIP đều đủ Target TIP` : ''}${vosT.length ? `; ${vosT.length} outlet TIP là outlet con SubD nên không chia (số đã nằm trong SubD cha)` : ''}.`; }
     // tổng hợp NPP × kênh
     const tgt = {}; S.nppRows.forEach((r) => { const x = (v) => u(v || 0, r.sku); const o = tgt[r.npp] || (tgt[r.npp] = { GT: 0, MONT: 0, Ecom: 0, CP: 0 }); o.GT += x(nFin(r)); o.MONT += x(r.mont); o.Ecom += x(r.ecom); o.CP += x(r.cp); });
     const tipBy = {}; tips.forEach((t) => t.npps.forEach((x) => { const o = tipBy[x.npp] || (tipBy[x.npp] = { n: 0, T: 0 }); o.n++; o.T += x.T; }));
@@ -1154,10 +1166,12 @@
     $('#outSum').innerHTML = h + '</tbody>';
     // outlet TIP
     const tl = tips.filter((t) => !F.n || t.npps.some((x) => x.npp === F.n)).filter((t) => !F.q || t.oid.toLowerCase().includes(F.q) || String(t.name || '').toLowerCase().includes(F.q));
-    tl.sort((x, y) => (tipFin(x) - x.T) - (tipFin(y) - y.T) || y.T - x.T);
-    $('#outTipNote').textContent = tips.length ? `${tips.length} outlet · Target TIP ${nf0.format(tips.reduce((a, t) => a + t.T, 0))} case · ${short.length ? short.length + ' outlet chưa đủ' : 'đều đủ TIP'}` : 'Chưa có file Target TIP cho tháng này';
+    tl.sort((x, y) => (!!x.vos - !!y.vos) || (tipFin(x) - x.T) - (tipFin(y) - y.T) || y.T - x.T);
+    const tipC = tips.filter((t) => !t.vos);
+    $('#outTipNote').textContent = tips.length ? `${tipC.length} outlet được chia · Target TIP ${nf0.format(tipC.reduce((a, t) => a + t.T, 0))} case · ${short.length ? short.length + ' outlet chưa đủ' : 'đều đủ TIP'}${vosT.length ? ` · ${vosT.length} outlet con SubD không chia (${nf0.format(vosT.reduce((a, t) => a + t.T, 0))} case)` : ''}` : 'Chưa có file Target TIP cho tháng này';
     $('#outTipTbl').innerHTML = tips.length ? `<thead><tr><th class="l">Outlet</th><th class="l">Tên outlet</th><th class="l">Area</th><th class="l">NPP</th><th>Target TIP</th><th>Target Outlet</th><th>Chênh</th><th class="l">Xác định NPP</th><th class="l">Cơ cấu SKU</th></tr></thead><tbody>` +
-      tl.map((t) => { const f = tipFin(t); const d = f - t.T; return `<tr class="${d < 0 ? 'bad' : ''}"><td class="l">${esc(t.oid)}</td><td class="l">${esc(t.name || '')}</td><td class="l">${esc(t.area)}</td><td class="l">${esc(t.npps.map((x) => x.npp).join(', ') || '–')}</td><td>${nf0.format(t.T)}</td><td><b>${nf0.format(f)}</b></td><td>${d ? (d > 0 ? '+' : '') + nf0.format(d) : '–'}</td><td class="l">${esc(t.miss || t.how)}</td><td class="l">${esc([...new Set(t.npps.map((x) => x.mixHow))].join(', '))}</td></tr>`; }).join('') + '</tbody>' : '';
+      tl.map((t) => { if (t.vos) return `<tr class="muted-row"><td class="l">${esc(t.oid)}</td><td class="l">${esc(t.name || '')}</td><td class="l">${esc(t.area)}</td><td class="l">–</td><td>${nf0.format(t.T)}</td><td>–</td><td>–</td><td class="l">Outlet con SubD: không chia</td><td class="l">SubD cha ${esc(t.vos.parent)} · ${esc(t.vos.parentName)}</td></tr>`;
+        const f = tipFin(t); const d = f - t.T; return `<tr class="${d < 0 ? 'bad' : ''}"><td class="l">${esc(t.oid)}</td><td class="l">${esc(t.name || '')}</td><td class="l">${esc(t.area)}</td><td class="l">${esc(t.npps.map((x) => x.npp).join(', ') || '–')}</td><td>${nf0.format(t.T)}</td><td><b>${nf0.format(f)}</b></td><td>${d ? (d > 0 ? '+' : '') + nf0.format(d) : '–'}</td><td class="l">${esc(t.miss || t.how)}</td><td class="l">${esc([...new Set(t.npps.map((x) => x.mixHow))].join(', '))}</td></tr>`; }).join('') + '</tbody>' : '';
     renderOutletDetail();
   }
   const tipFin = (t) => S.outRows.reduce((a, r) => a + (r.outlet === t.oid && r.ch === 'GT' ? oFin(r) : 0), 0);
@@ -1214,7 +1228,7 @@
     });
     const tips = S.outRes.tips; const tipS = titleRows('Outlet TIP: Target Outlet phải ≥ Target TIP');
     tipS.push(hdr(['Outlet Code', 'Tên outlet', 'Area', 'NPP', 'Target TIP', 'Target Outlet (GT)', 'Chênh', 'Xác định NPP', 'Cơ cấu SKU'], [5]));
-    tips.forEach((t, i) => { const RR = r0 + i; tipS.push([{ v: t.oid, s: XS.text }, { v: t.name || '', s: XS.text }, { v: t.area, s: XS.text }, { v: t.npps.map((x) => x.npp).join(', '), s: XS.text }, cN(t.T), cF(`SUMIFS(${rng('K')},${rng('C')},$A${RR},${rng('F')},"GT")`, tipFin(t), XS.bold), cF(`F${RR}-E${RR}`, undefined, XS.cell, ADJF), { v: t.miss || t.how, s: XS.text }, { v: [...new Set(t.npps.map((x) => x.mixHow))].join(', '), s: XS.text }]); });
+    tips.forEach((t, i) => { const RR = r0 + i; if (t.vos) { tipS.push([{ v: t.oid, s: XS.text }, { v: t.name || '', s: XS.text }, { v: t.area, s: XS.text }, { v: '', s: XS.text }, cN(t.T), cN(0), '', { v: 'Outlet con SubD: không chia', s: XS.text }, { v: `SubD cha ${t.vos.parent} · ${t.vos.parentName}`, s: XS.text }]); return; } tipS.push([{ v: t.oid, s: XS.text }, { v: t.name || '', s: XS.text }, { v: t.area, s: XS.text }, { v: t.npps.map((x) => x.npp).join(', '), s: XS.text }, cN(t.T), cF(`SUMIFS(${rng('K')},${rng('C')},$A${RR},${rng('F')},"GT")`, tipFin(t), XS.bold), cF(`F${RR}-E${RR}`, undefined, XS.cell, ADJF), { v: t.miss || t.how, s: XS.text }, { v: [...new Set(t.npps.map((x) => x.mixHow))].join(', '), s: XS.text }]); });
     XLSX.utils.book_append_sheet(wb, sheetOf(sum, [10, 8, 10, 12, 12, 11, 13, 10, 12, 11, 9, 9], H0), 'TongQuan_Outlet');
     if (tips.length) XLSX.utils.book_append_sheet(wb, sheetOf(tipS, [12, 34, 9, 9, 11, 14, 9, 22, 26], H0), 'Outlet_TIP');
     XLSX.utils.book_append_sheet(wb, sheetOf(det, [9, 7, 12, 34, 18, 7, 10, 10, 11, 11, 12, 10, 10, 9, 9], H0), 'ChiTiet_Outlet');
@@ -1227,7 +1241,7 @@
   onSortClick('#nppDet', 'sortN', renderNppDetail);
 
   /* ---------- wiring ---------- */
-  bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO'); bindFile('#fTip', 'tip', 'sTip');
+  bindFile('#fRegion', 'region', 'sRegion'); bindFile('#fM1', 'm1', 'sM1'); bindFile('#fSO', 'so', 'sSO'); bindFile('#fArea', 'area', 'sArea'); bindFile('#fMont', 'mont', 'sMont'); bindFile('#fCO', 'co', 'sCO'); bindFile('#fTip', 'tip', 'sTip'); bindFile('#fMdm', 'mdm', 'sMdm');
   $('#optRegionKind').addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); });
   $('#optHot').addEventListener('change', () => { S.outStale = true; renderOutlet(); scheduleSave(); });
   ['#optSegment', '#optKeep', '#optMap', '#optMontSku', '#optMontBase'].forEach((s) => $(s).addEventListener('change', () => { S.areaAdj = {}; S.nppAdj = {}; recompute(); scheduleSave(); }));
