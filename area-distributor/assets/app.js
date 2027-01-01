@@ -905,7 +905,7 @@
     const co = coAllKeys().map((k) => { const [n, sku] = k.split('\t'); const v = coOf(n, sku); return { area: nppArea(n), npp: n, sku, cp: v.cp, ecom: v.ecom, mont: v.mont }; });
     return {
       month: S.month, meta: { M: c.M, M1: c.M1, L3M: c.L3M, LY: c.LY, hasLY: c.hasLY }, hl, active: c.active, nppName: names,
-      region: regionSkus(), areaInput: S.raw.region && S.raw.region.format === 'area',
+      regionName: regionName(), region: regionSkus(), areaInput: S.raw.region && S.raw.region.format === 'area',
       areaRows: S.areaRows.map((r) => ({ area: r.area, sku: r.sku, input: r.input, split: r.split, t1: r.t1, l3m: r.l3m, ly: r.ly, co: r.co, cp: r.cp, ecom: r.ecom, mont: r.mont, rule: r.rule })),
       plan: E.nppPlan(c, E.areaSkuSet(c, t, keys), keys), co,
       areaFile: S.src === 'file' ? t : null,
@@ -1222,6 +1222,35 @@
     [...t.rows].forEach((tr) => { let col = 0; [...tr.cells].forEach((td) => { const span = td.colSpan || 1; if (col < n) { td.classList.add('frz'); td.style.left = off[col] + 'px'; if (col + span >= n) td.classList.add('frz-last'); } else { td.classList.remove('frz', 'frz-last'); td.style.left = ''; } col += span; }); });
   }
 
+  const regionName = () => (S.viewer ? S.snap && S.snap.regionName : S.raw.m1 && S.raw.m1.region) || '';
+  /* ---- Xuất Target Outlet (tổng): 2 sheet, mỗi outlet 1 dòng, SKU theo cột ---- */
+  function exportOutletWide() {
+    if (S.outStale || !S.outRes) computeOutlet(); if (!S.outRes) return toast('Chưa có dữ liệu outlet');
+    const reg = regionName(); const rows = S.outRows;
+    const skus = skuOrder(rows.map((r) => ({ sku: r.sku, split: oFin(r), t1: 0 })));
+    const H = ['Region', 'Area', 'NPP', 'Outlet Code', 'Tên outlet', 'Segment', 'Kênh', 'Target'].concat(skus);
+    const col = (i) => XLSX.utils.encode_col(i); const c0 = 8, cL = c0 + skus.length - 1;
+    const build = (filter) => {
+      const m = new Map();
+      rows.forEach((r) => { if (!filter(r)) return; const v = oFin(r); const k = K(r.area, r.npp, r.outlet, r.ch); let o = m.get(k); if (!o) { o = { r, v: {} }; m.set(k, o); } o.v[r.sku] = (o.v[r.sku] || 0) + v; });
+      const list = [...m.values()].filter((o) => Object.values(o.v).some((x) => x));
+      list.sort((a, b) => coll.compare(a.r.area, b.r.area) || coll.compare(a.r.npp, b.r.npp) || coll.compare(a.r.ch, b.r.ch) || coll.compare(a.r.outlet, b.r.outlet));
+      const out = [hdr(H)];
+      list.forEach((o, i) => { const R = i + 2; const tot = Object.values(o.v).reduce((a, b) => a + b, 0);
+        out.push([{ v: reg, s: XS.text }, { v: o.r.area, s: XS.text }, { v: o.r.npp, s: XS.text }, { v: o.r.outlet, s: XS.text }, { v: o.r.name || '', s: XS.text }, { v: o.r.seg || '', s: XS.text }, { v: o.r.ch, s: XS.text }, cF(`SUM(${col(c0)}${R}:${col(cL)}${R})`, tot, XS.fin)].concat(skus.map((x) => (o.v[x] ? cN(o.v[x]) : '')))); });
+      const n = list.length + 1;
+      out.push([{ v: 'Tổng', s: XS.tot }, '', '', '', '', '', '', cF(`SUM(H2:H${n})`, undefined, XS.tot)].concat(skus.map((x, j) => cF(`SUM(${col(c0 + j)}2:${col(c0 + j)}${n})`, undefined, XS.tot))));
+      return out;
+    };
+    const tipSet = new Set(S.outRes.tips.filter((t) => !t.vos).map((t) => t.oid));
+    const widths = [12, 8, 7, 12, 30, 16, 7, 11].concat(skus.map(() => 8));
+    const wb = XLSX.utils.book_new();
+    const sheet = (rows2) => { const ws = sheetOf(rows2, widths, 0); ws['!freeze'] = { xSplit: 5, ySplit: 1 }; ws['!views'] = [{ state: 'frozen', xSplit: 5, ySplit: 1 }]; return ws; };
+    XLSX.utils.book_append_sheet(wb, sheet(build((r) => tipSet.has(r.outlet) && r.ch === 'GT')), 'Target_TIP');
+    XLSX.utils.book_append_sheet(wb, sheet(build(() => true)), 'Target_Outlet');
+    wb.Workbook = { CalcPr: { fullCalcOnLoad: true } };
+    XLSX.writeFile(wb, fileName('Outlet_Tong')); toast('Đã xuất file Target Outlet tổng');
+  }
   /* ---- Xuất Outlet: tổng quan NPP × kênh, outlet TIP, chi tiết outlet × SKU (có công thức) ---- */
   function exportOutlet() {
     if (S.outStale || !S.outRes) computeOutlet(); if (!S.outRes) return toast('Chưa có dữ liệu outlet');
@@ -1289,7 +1318,7 @@
   document.addEventListener('click', () => ($('#exportMenu').hidden = true));
   $('#exportMenu').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-exp]'); if (!b) return;
-    try { const k = b.dataset.exp; if (S.user && S.user.role === 'ASM' && k !== 'npp' && k !== 'outlet') return toast('Tài khoản ASM chỉ xuất được Distributor và Outlet'); if (k === 'all') exportAll(); else if (k === 'outlet') exportOutlet(); else exportLevel(k); } catch (err) { toast('Lỗi xuất file: ' + err.message); }
+    try { const k = b.dataset.exp; if (S.user && S.user.role === 'ASM' && k !== 'npp' && k !== 'outlet' && k !== 'outletw') return toast('Tài khoản ASM chỉ xuất được Distributor và Outlet'); if (k === 'all') exportAll(); else if (k === 'outlet') exportOutlet(); else if (k === 'outletw') exportOutletWide(); else exportLevel(k); } catch (err) { toast('Lỗi xuất file: ' + err.message); }
   });
 
   $('#monthM').addEventListener('change', (e) => {
