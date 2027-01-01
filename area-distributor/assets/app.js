@@ -53,14 +53,30 @@
     const head = ((sheets[0].aoa || []).find((r) => r && r.some((x) => x != null && x !== '')) || []).filter((x) => x != null && x !== '').slice(0, 8).join(' | ');
     throw new Error((firstErr ? firstErr.message : 'File trống.') + (head ? ` Dòng đầu file: ${head}` : ' File không có dữ liệu.'));
   }
+  // Admin đang xem bản phát hành mà nạp file: chuyển sang làm việc trên máy này, giữ source đã lưu + Adjust/CP của máy chủ
+  async function serverToLocal() {
+    const m = S.vMonth || S.month; const srvAdj = { a: S.areaAdj, n: S.nppAdj, o: S.outAdj }; const snapCo = (S.snap && S.snap.co) || [];
+    const rec = m ? await dbGet(m).catch(() => null) : null;
+    leaveServerView(); renderAcct();
+    if (rec) {
+      await setMonth(m, true);
+      try { const j = await api('get', { month: m }); applyServerAdjust(j.adjust); } catch (e) { /* chưa phát hành */ }
+      toast('Đã chuyển sang dữ liệu lưu trên máy này và lấy Adjust mới nhất từ máy chủ');
+    } else {
+      if (m) setMonth(m, false);
+      S.areaAdj = srvAdj.a || {}; S.nppAdj = srvAdj.n || {}; S.outAdj = srvAdj.o || {};
+      snapCo.forEach((c) => { if (c.cp || c.ecom) S.co[K(c.npp, c.sku)] = { cp: c.cp || 0, ecom: c.ecom || 0 }; });
+      toast('Máy này chưa có file gốc: nạp thêm Target Region, Target M-1 và Sale Out. Adjust và CP của máy chủ được giữ nguyên.');
+    }
+  }
   function loadAoa(key, input, fname) {
     const sid = { region: 'sRegion', m1: 'sM1', so: 'sSO', area: 'sArea', co: 'sCO', mont: 'sMont', tip: 'sTip', mdm: 'sMdm' }[key];
+    if (S.adminServer) { let aoa; try { aoa = pickSheet(key, input); } catch (e) { status(sid, 'err', e.message); return; } serverToLocal().then(() => loadAoa(key, aoa, fname)); return; }
     try {
       const aoa = pickSheet(key, input);
-      if (S.adminServer) leaveServerView();
       if (key === 'mont') { S.raw.mont = E.parseMONT(aoa); S.raw.montName = fname; }
-      if (key === 'mdm') { S.raw.mdm = E.parseMDM(aoa); S.raw.mdmName = fname; S.outAdj = {}; labelMdm(); S.outStale = true; renderOutlet(); scheduleSave(); return; }
-      if (key === 'tip') { S.raw.tip = E.parseTIP(aoa); S.raw.tipName = fname; S.outAdj = {}; labelTip(); recompute(); scheduleSave(); return; }
+      if (key === 'mdm') { S.raw.mdm = E.parseMDM(aoa); S.raw.mdmName = fname; labelMdm(); S.outStale = true; renderOutlet(); scheduleSave(); return; }
+      if (key === 'tip') { S.raw.tip = E.parseTIP(aoa); S.raw.tipName = fname; labelTip(); recompute(); scheduleSave(); return; }
       if (key === 'so') { S.raw.so = E.compactSO(aoa); S.raw.soName = fname; labelSO(); }
       if (key === 'm1') { S.raw.m1 = E.parseM1(aoa); S.raw.m1Name = fname; labelM1(); if (!S.month) setMonth(E.nextMonth(S.raw.m1.month), false); }
       if (key === 'region') { S.raw.regionAoa = aoa; S.raw.regionName = fname; S.areaAdj = {}; }
